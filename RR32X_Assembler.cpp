@@ -28,8 +28,22 @@ print_string:
                  dont_advance:
 0x040101C0 00000001           SUB R01, R01, 1 ; byte_portion--
 0x1A40000 0000'000D           STJ loop ; go back to the top of the loop
-0x1E070000			          JMP
+0x1E050000			          JNE R02, 0
+0x3E000000					  HLT
 */
+
+/*
+Welcome to the RR32X Assembler!
+Made By: Alexander "Alex" George 
+Started: 25-OCT-2026
+Github: https://github.com/alextron700/RR32X_Main_Repository/wiki
+
+Built to show what I can do without the aid of artificial intelligence. This project is 100% human written, and I will not use AI to write any code for this project.
+
+*/
+
+
+
 #define _CRT_SECURE_NO_WARNINGS
 #include <iostream>
 #include <fstream>
@@ -38,6 +52,8 @@ print_string:
 #include <set>
 #include <map>
 #include <bit>
+#include <algorithm>
+#include <cctype>
 enum tokenType{
 	OPCODE,
 	REGISTER,
@@ -53,12 +69,8 @@ enum tokenType{
 	CLOSE_SQUARE_BRACKET,
 	OPEN_SQUARE_BRACKET,
 	LABELED_CONSTANT_DEFINE,
-	STRING_START,
-	TINY_STRING,
-	PACKED_TINY_STRING,
-	STRING_END,
-	STRING_MID_QUOTE,
-	PACKED_STRING_START,
+	STRING,
+	PACKED_STRING,
 	IMMEDIATE_FLOAT,
 	PLUS,
 	EQUALS,
@@ -84,11 +96,8 @@ const std::map<tokenType, std::string> token_names = {
 	{CLOSE_SQUARE_BRACKET,"Closing Square Bracket ']' "},
 	{OPEN_SQUARE_BRACKET,"Open Square Bracket '[' "},
 	{LABELED_CONSTANT_DEFINE,"'define' Directive "},
-	{STRING_START,"Start of String "},
-	{TINY_STRING,"Small String "},
-	{PACKED_TINY_STRING,"Small Packed String "},
-	{STRING_END,"End of String "},
-	{STRING_MID_QUOTE, "Double Quote '\"' "},
+	{STRING,"String "},
+	{PACKED_STRING,"Packed String "},
 	{IMMEDIATE_FLOAT,"Immediate (Float) "},
 	{PLUS,"Plus '+' "},
 	{EQUALS,"Equals '=' "},
@@ -157,38 +166,6 @@ const std::vector<Instruction> optable = {
 	{"LDM",0x18,DXy,false,true,false},
 	{"STM",0x19,dXY,false,false,true },
 	{"STJ",0x1A,dXy,false,true,false },
-	{"NIL",0x1E,dxy }, // this is for the OPCODE that covers all the jump variants. The actual jump instructions are in the validJumpInstructions table below.
-	{"JLT",0x1E,dXY }, // this exists so that the future encoder can use the one lookup table to find the jump instruction encoding, and then use the subcode to determine which jump variant it is. (handled separately) 
-	{"JEQ",0x1E,dXY },
-	{"JLE",0x1E,dXY },
-	{"JGT",0x1E,dXY },
-	{"JNE",0x1E,dXY },
-	{"JGE",0x1E,dXY },
-	{"JMP",0x1E,dxy },
-	{"JCC",0x1E,dxy },
-	{"JLT.U",0x1E,dXY },
-	{"JEQ.U",0x1E,dXY },
-	{"JLE.U",0x1E,dXY },
-	{"JGT.U",0x1E,dXY },
-	{"JNE.U",0x1E,dXY },
-	{"JGE.U",0x1E,dXY },
-	{"JCS",0x1E,dxy },
-	{"JVF",0x1E,dXy },
-	{"JLT.F",0x1E,dXY },
-	{"JEQ.F",0x1E,dXy },
-	{"JLE.F",0x1E,dXY },
-	{"JGT.F",0x1E,dXY },
-	{"JNE.F",0x1E,dXY },
-	{"JGE.F",0x1E,dXY },
-	{"JFN",0x1E,dXy },
-	{"UNUSED" ,0x1E,dxy },
-	{"JLT.FA",0x1E,dXY },
-	{"JEQ.FA",0x1E,dXy },
-	{"JLE.FA",0x1E,dXY },
-	{"JGT.FA",0x1E,dXY },
-	{"JNE.FA",0x1E,dXY },
-	{"JGE.FA",0x1E ,dXY},
-	{"UNUSED",0x1E,dxy},
 	{"CAL",0x1F,dXy,false,true,false},
 	{"RET",0x23,dxy },
 	{"IRET",0x24,dxy },
@@ -276,6 +253,17 @@ const Instruction* findInstruction(const std::string& opcode) {
 	}
 	return nullptr; // Return nullptr if not found
 }
+const Instruction* findJump(const std::string& code)
+{
+	for (const auto& instruction : validJumpInstructions)
+	{
+		if (code == instruction.opcode)
+		{
+			return &instruction;
+		}
+	}
+	return nullptr;
+}
 // find a jump condition from the table of valid conditions
 bool isJumpInstruction(const std::string& opcode) {
 	for (const auto& instruction : validJumpInstructions) {
@@ -361,10 +349,9 @@ bool isImmediateDec(const std::string& str) {
 	}
 	bool allowMinus = true;
 	int decValueSigned;
-	unsigned int decValueUnsigned;
 	std::string decStrSigned = filtered.substr(0,filtered.length());
 	std::string decStrUnsigned = filtered.substr(0, std::min(static_cast<int>(filtered.length()), 11));
-	for (char c : filtered) {
+	for (unsigned char c : filtered) {
 		if (!isdigit(c)) {
 			if (c == '-' && allowMinus) {
 				allowMinus = false;
@@ -389,7 +376,7 @@ bool isImmediateFloat(const std::string& str) {
 	bool hasDecimalPoint = false;
 	bool allowMinus = true;
 	float fValue;
-	for (char c : str) {
+	for (unsigned char c : str) {
 		if (!isdigit(c)) {
 			if (c == '-' && allowMinus) {
 				allowMinus = false;
@@ -417,6 +404,7 @@ bool isImmediateFloat(const std::string& str) {
 	return true;
 }
 // Check if the string is a valid register (e.g., R00, R01, ..., R3F)
+int registerNum;
 bool isRegister(const std::string& str) {
 	if (str.length() < 3|| str[0] != 'R') {
 		return false;
@@ -431,6 +419,7 @@ bool isRegister(const std::string& str) {
 		if (regNum < 0 || regNum > 63) {
 			return false;
 		}
+		registerNum = regNum;
 		 
 	}
 	return true;
@@ -446,7 +435,7 @@ bool shouldInsertSpace(std::string& str, int index) {
 		return false;
 	}
 	std::string testStr = str.substr(index, 2);
-	std::vector<char> xchartests = { '+','-','(',']' };
+	std::vector<unsigned char> xchartests = { '+','-','(',']' };
 	for (auto x : xchartests)
 	{
 		if (isxdigit(testStr[0]) && testStr[1] == x)
@@ -454,7 +443,7 @@ bool shouldInsertSpace(std::string& str, int index) {
 			return true;
 		}
 	}
-	std::vector<char> charxtests = { '+','['};
+	std::vector<unsigned char> charxtests = { '+','['};
 	for (auto c : charxtests)
 	{
 		if (testStr[0] == c && isxdigit(testStr[1]))
@@ -481,7 +470,7 @@ bool shouldInsertSpace(std::string& str, int index) {
 		
 		if (testStr == testStrings[s])
 		{
-			if (testStrings[s] == "):" || testStrings[s] == ")(" || testStrings[s] == ")]")
+			if (testStrings[s] == "):" || testStrings[s] == ")(" || testStrings[s] == "]," || testStrings[s] == "] ")
 			{
 				str.insert(index, " ");
 				str.insert(index + 2, " ");
@@ -511,7 +500,7 @@ uint32_t turnIntoBitpattern(const Token& Value)
 	{
 		if (c != '\'')
 		{
-			filtered += Value.value;
+			filtered += c;
 		}
 	}
 	if (Value.type == IMMEDIATE_HEX)
@@ -529,162 +518,219 @@ uint32_t turnIntoBitpattern(const Token& Value)
 		isImmediateFloat(filtered);
 		return std::bit_cast<uint32_t>(FValue);
 	}
+	if (Value.type == REGISTER)
+	{
+		isRegister(Value.value);
+		return registerNum;
+	}
+	if (Value.type == WIDTH_SPECIFIER)
+	{
+		if (Value.value == "(W32)")
+		{
+			return 0;
+		}
+		else if (Value.value == "(L16)")
+		{
+			return 1;
+		}
+		else if (Value.value == "(W08)")
+		{
+			return 2;
+		}
+		else if (Value.value == "(H16)")
+		{
+			return 3;
+		}
+	}
 	return 0;
 }
 // turn one line into an array of tokens
-std::vector<Token> tokenizeLine(const std::string& line, uint64_t lineNo = 0) {
+std::vector<Token> tokenizeLine(const std::string& line, uint64_t lineNo = 0) 
+{
 	avertedBug = false;
+	bool isComment = false;
 	std::vector<Token> tokens;
 	if (line.empty()) {
 		return tokens;
 	}
-	// Simple tokenization logic - replace with actual tokenization as needed
-	std::string L = line;
-	for (int i = 0; i < L.length(); ++i) {
+		std::string L = line;
+		for (int i = 0; i < L.length(); ++i) {
 
-		if (isspace(L[i])) {
-			continue;
-		}
-		std::string tokenValue;
-		int length_dbg = tokens.size();
-		while (i < L.length() && !(isspace(L[i]) || L[i] == ',')) {
-			tokenValue += L[i];
-			if (shouldInsertSpace(L, i)) {
-				// Skip the next character (the '(')
-				++i;
-				L.insert(i, " ");
-				break;
-
-			}else if(avertedBug)
+			if (isspace(L[i])) {
+				continue;
+			}
+			std::string tokenValue;
+			int length_dbg = tokens.size();
+			
+			if (L[i] == '"' || (L[i] == 'P' && i + 1 < L.length() && L[i + 1] == '"'))
 			{
-				tokenValue.erase(tokenValue.size() - 1);
-				avertedBug = false;
-				//i++;
+				bool isPString = (L[i] == 'P' && i + 1 < L.length() && L[i + 1] == '"');
+				bool foundClosingQuote = false;
+				tokenValue += L[i++];
+				while (i < L.length()) 
+				{
+					tokenValue += L[i];
+					if (!isPString)
+					{
+						if (L[i] == '"' && (i == 0 || L[i - 1] != '\\'))
+						{
+							foundClosingQuote = true;
+							break;
+						}
+					}
+					else {
+						isPString = false;
+					}
+					++i;
+				}
+				if (!foundClosingQuote) {
+					std::cerr << "Error: Strings must have a closing quote at the end of the same line they started." << std::endl;
+					std::cerr << "On line " << lineNo + 1 << std::endl;
+					return tokens;
+				}
+			}
+			else {
+
+
+				while (i < L.length() && !(isspace(L[i]) || L[i] == ','))
+				{
+					tokenValue += L[i];
+					if (shouldInsertSpace(L, i)) {
+						// Skip the next unsigned character (the '(')
+						++i;
+						L.insert(i, " ");
+						break;
+
+					}
+					else if (avertedBug && tokenValue.size() > 1)
+					{
+						tokenValue.erase(tokenValue.size() - 1);
+						avertedBug = false;
+						//i++;
+						break;
+					}
+
+					++i;
+
+				}
+			}
+			Token token;
+			if (tokenValue.empty())
+			{
+				continue;
+			}
+			if (isOpcode(tokenValue)) {
+				token.type = OPCODE;
+
+			}
+			else if (isRegister(tokenValue)) {
+				token.type = REGISTER;
+			}
+			else if (isImmediateHex(tokenValue)) {
+				token.type = IMMEDIATE_HEX;
+			}
+			else if (isImmediateDec(tokenValue)) {
+				token.type = IMMEDIATE_DEC;
+			}
+			else if (tokenValue[0] == ';') {
+				token.type = COMMENT;
+				tokenValue = line.substr(i); // Capture the rest of the line as comment
+				i = line.length(); // Move to end of line
+				isComment = true;
+			}
+			else if (isWidthSpecifier(tokenValue)) {
+				token.type = WIDTH_SPECIFIER;
+			}
+			else if (isJumpInstruction(tokenValue)) {
+				token.type = JUMP_INSTRUCTION;
+			}
+			else if (tokenValue.back() == ':' && tokenValue.front() != ':') {
+				token.type = LABEL_DEFINE;
+			}
+			else if (tokenValue.substr(0, 3) == "M$[") {
+				token.type = MEMORY_ADDRESS;
+			}
+			else if (compareStrings(tokenValue.substr(0, 6), "TABLE[")) {
+				token.type = DATA_TABLE;
+			}
+			else if (tokenValue[0] == '[') {
+				token.type = OPEN_SQUARE_BRACKET;
+			}
+			else if (tokenValue[0] == ']') {
+				token.type = CLOSE_SQUARE_BRACKET;
+			}
+			else if (tokenValue[0] == '(')
+			{
+				token.type = OPEN_ROUND_BRACKET;
+			}
+			else if (tokenValue[0] == ')')
+			{
+				token.type = CLOSE_ROUND_BRACKET;
+			}
+			else if (tokenValue[0] == '+')
+			{
+				token.type = PLUS;
+			}
+			else if (tokenValue[0] == '-')
+			{
+				token.type = MINUS;
+			}
+			else if (tokenValue[0] == '=')
+			{
+				token.type = EQUALS;
+			}
+			else if (tokenValue[0] == ':')
+			{
+				token.type = COLON;
+			}
+			else if (compareStrings(tokenValue.substr(0, 2), "BB"))
+			{
+				token.type = BOUNCEBACK_MODE;
+			}
+			else if (compareStrings(tokenValue.substr(0, 2), "PC"))
+			{
+				token.type = PC;
+			}
+			else if (compareStrings(tokenValue.substr(0, 6), "define")) {
+				token.type = LABELED_CONSTANT_DEFINE;
+			}
+			else if (isImmediateFloat(tokenValue)) {
+				token.type = IMMEDIATE_FLOAT;
+			}
+			else if (tokenValue.front() == '"' && tokenValue.back() == '"') {
+				token.type = STRING;
+			}
+			else if (compareStrings(tokenValue.substr(0, 2), "P\"") && tokenValue.back() == '"') {
+				token.type = PACKED_STRING;
+			}
+	
+			else if (!tokenValue.empty()) {
+				token.type = LABEL_REFERENCE;
+			}
+			else {
+				std::cerr << "Error: Unrecognized token: '" << tokenValue << "'!" << std::endl;
+				std::cerr << "On line " << lineNo + 1 << std::endl;
+				continue; // Skip unrecognized tokens
+			}
+			token.value = tokenValue;
+			tokens.push_back(token);
+			if (isComment)
+			{
 				break;
 			}
-
-			++i;
-
 		}
- 		Token token;
-		if (isOpcode(tokenValue)) {
-			token.type = OPCODE;
-
-		}
-		else if (isRegister(tokenValue)) {
-			token.type = REGISTER;
-		}
-		else if (isImmediateHex(tokenValue)) {
-			token.type = IMMEDIATE_HEX;
-		}
-		else if (isImmediateDec(tokenValue)) {
-			token.type = IMMEDIATE_DEC;
-		}
-		else if (tokenValue[0] == ';') {
-			token.type = COMMENT;
-			tokenValue = line.substr(i); // Capture the rest of the line as comment
-			i = line.length(); // Move to end of line
-		}
-		else if (isWidthSpecifier(tokenValue)) {
-			token.type = WIDTH_SPECIFIER;
-		}
-		else if (isJumpInstruction(tokenValue)) {
-			token.type = JUMP_INSTRUCTION;
-		}
-		else if (tokenValue.back() == ':' && tokenValue.front() != ':') {
-			token.type = LABEL_DEFINE;
-		}
-		else if (tokenValue.substr(0, 3) == "M$[") {
-			token.type = MEMORY_ADDRESS;
-		}
-		else if (compareStrings(tokenValue.substr(0, 6), "TABLE[")) {
-			token.type = DATA_TABLE;
-		}
-		else if (tokenValue[0] == '[') {
-			token.type = OPEN_SQUARE_BRACKET;
-		}
-		else if (tokenValue[0] == ']') {
-			token.type = CLOSE_SQUARE_BRACKET;
-		}
-		else if (tokenValue[0] == '(')
+		std::vector<Token> filteredTokens;
+		for (auto& t : tokens)
 		{
-			token.type = OPEN_ROUND_BRACKET;
+			if (t.value != "NULL" || t.value.size() != 0 || t.type != OPCODE)
+			{
+				filteredTokens.push_back(t);
+			}
 		}
-		else if (tokenValue[0] == ')')
-		{
-			token.type = CLOSE_ROUND_BRACKET;
-		}
-		else if (tokenValue[0] == '+')
-		{
-			token.type = PLUS;
-		}
-		else if (tokenValue[0] == '-')
-		{
-			token.type = MINUS;
-		}
-		else if (tokenValue[0] == '=')
-		{
-			token.type = EQUALS;
-		}
-		else if (tokenValue[0] == ':')
-		{
-			token.type = COLON;
-		}
-		else if (compareStrings(tokenValue.substr(0, 2), "BB"))
-		{
-			token.type = BOUNCEBACK_MODE;
-		}
-		else if (compareStrings(tokenValue.substr(0, 2), "PC"))
-		{
-			token.type = PC;
-		}
-		else if (compareStrings(tokenValue.substr(0, 6), "define")) {
-			token.type = LABELED_CONSTANT_DEFINE;
-		}
-		else if (isImmediateFloat(tokenValue)) {
-			token.type = IMMEDIATE_FLOAT;
-		}
-		else if (tokenValue.find("\\\"") != std::string::npos) {
-			token.type = STRING_MID_QUOTE;
-		}
-		else if (tokenValue.front() == '"' && tokenValue.back() == '"') {
-			token.type = TINY_STRING;
-		}
-		else if (tokenValue.front() == '"') {
-			token.type = STRING_START;
-		}
-		else if (compareStrings(tokenValue.substr(0, 2), "P\"") && tokenValue.back() == '"') {
-			token.type = PACKED_TINY_STRING;
-		}
-		else if(compareStrings(tokenValue.substr(0,2), "P\"")) {
-			token.type = PACKED_STRING_START;
-		}
-		else if (tokenValue.back() == '"') {
-			token.type = STRING_END;
-		}
-		else if (!tokenValue.empty()) {
-			token.type = LABEL_REFERENCE;
-		}
-		else {
-			std::cerr << "Error: Unrecognized token: '" << tokenValue << "'!" << std::endl;
-			std::cerr << "On line " << lineNo + 1 << std::endl;
-			continue; // Skip unrecognized tokens
-		}
-		token.value = tokenValue;
-		tokens.push_back(token);
-	}
-	std::vector<Token> filteredTokens;
-	for (auto& t : tokens)
-	{
-		if (t.value.size() > 0 && t.value != "NULL")
-		{
-			filteredTokens.push_back(t);
-		}
-	}
-	return filteredTokens;
+		return filteredTokens;
 }
 // check that the destination slot is valid
-bool validateDest(const std::vector<Token>& tokens, const Instruction* instruction, int startingPoint, bool allowSpecial, uint64_t lineNo = 0)
+bool validateDest(const std::vector<Token>& tokens, const Instruction* instruction, int startingPoint, bool allowSpecial, uint64_t lineNo = 0, bool needsDest = true)
 {
 	if (tokens.size() > startingPoint)
 	{
@@ -730,6 +776,7 @@ bool validateDest(const std::vector<Token>& tokens, const Instruction* instructi
 			}
 			return false;
 		}
+		return needsDest;
 	}
 	else
 	{
@@ -737,7 +784,7 @@ bool validateDest(const std::vector<Token>& tokens, const Instruction* instructi
 		std::cerr << "On line " << lineNo + 1 << std::endl;
 		return false;
 	}
-	return true;
+	return false;
 }
 int validateMemoryExpression(const Instruction* instruction, const std::vector<Token>& tokens, int startingPoint, uint64_t lineNo = 0)
 {
@@ -746,17 +793,20 @@ int validateMemoryExpression(const Instruction* instruction, const std::vector<T
 	if (instruction->encoding == 0x18 || instruction->encoding == 0x19)
 	{
 		const std::vector<tokenType> BBTokens = { BOUNCEBACK_MODE,OPEN_ROUND_BRACKET,REGISTER,CLOSE_ROUND_BRACKET,COLON };
-		for (int i = 0; i < BBTokens.size(); i++)
+		if (tokens.size() - scanPoint >= BBTokens.size())
 		{
-			if (tokens[scanPoint + i].type == BBTokens[i])
+			for (int i = 0; i < BBTokens.size(); i++)
 			{
-				idxCount++;
+				if (tokens[scanPoint + i].type == BBTokens[i])
+				{
+					idxCount++;
+				}
 			}
 		}
 		scanPoint += idxCount;
 		if (idxCount != 0 && idxCount != BBTokens.size())
 		{
-			std::cerr << "Error: Incomplete Bounceback token sequence found." << std::endl;
+			std::cerr << "Error: Incomplete Bounceback token sequence found. Missing a "<< token_names.at(BBTokens[idxCount]) << std::endl;
 			std::cerr << "On line " << lineNo + 1 << std::endl;
 			return -1;
 		}
@@ -765,12 +815,12 @@ int validateMemoryExpression(const Instruction* instruction, const std::vector<T
 			scanPoint++;
 		}
 		std::vector<std::vector<tokenType>> MemoryModesWidths = {
-			{REGISTER,CLOSE_ROUND_BRACKET,WIDTH_SPECIFIER},
-			{REGISTER, PLUS, REGISTER,CLOSE_ROUND_BRACKET,WIDTH_SPECIFIER},
-			{IMMEDIATE_HEX,CLOSE_ROUND_BRACKET,WIDTH_SPECIFIER},
-			{LABEL_REFERENCE,CLOSE_ROUND_BRACKET,WIDTH_SPECIFIER},
-			{PC, PLUS, REGISTER,CLOSE_ROUND_BRACKET,WIDTH_SPECIFIER},
-			{OPEN_SQUARE_BRACKET, REGISTER, PLUS, REGISTER, CLOSE_SQUARE_BRACKET,CLOSE_ROUND_BRACKET,WIDTH_SPECIFIER},
+			{REGISTER,CLOSE_ROUND_BRACKET,WIDTH_SPECIFIER},    
+			{REGISTER, PLUS, REGISTER,CLOSE_ROUND_BRACKET,WIDTH_SPECIFIER}, 
+			{IMMEDIATE_HEX,CLOSE_ROUND_BRACKET,WIDTH_SPECIFIER}, 
+			{LABEL_REFERENCE,CLOSE_ROUND_BRACKET,WIDTH_SPECIFIER}, 
+			{PC, PLUS, REGISTER,CLOSE_ROUND_BRACKET,WIDTH_SPECIFIER}, 
+			{OPEN_SQUARE_BRACKET, REGISTER, PLUS, REGISTER, CLOSE_SQUARE_BRACKET,CLOSE_ROUND_BRACKET,WIDTH_SPECIFIER}, 
 			{REGISTER,CLOSE_ROUND_BRACKET},
 			{REGISTER, PLUS, REGISTER,CLOSE_ROUND_BRACKET},
 			{IMMEDIATE_HEX,CLOSE_ROUND_BRACKET},
@@ -787,8 +837,13 @@ int validateMemoryExpression(const Instruction* instruction, const std::vector<T
 		int matchCounter = 0;
 		for (int i = 0; i < MemoryModesWidths.size(); i++)
 		{
+			if (MemoryModesWidths[i].size() > tokens.size() - scanPoint)
+			{
+				continue;
+			}
 			for (int j = 0; j < MemoryModesWidths[i].size(); j++)
 			{
+				
 				if (tokens[scanPoint + j].type == MemoryModesWidths[i][j])
 				{
 					matchCounter++;
@@ -990,6 +1045,10 @@ int validateMemoryExpression(const Instruction* instruction, const std::vector<T
 // check that operand Y is valid
 bool validateY(const std::vector<Token>& tokens, const Instruction* instruction, int startingPoint, bool allowMemory,bool needsY, uint64_t lineNo = 0)
 {
+	if (!needsY)
+	{
+		return false;
+	}
 	if (tokens.size() > startingPoint)
 	{
 		if(tokens[startingPoint].type == REGISTER)
@@ -1076,16 +1135,13 @@ bool validateX(const std::vector<Token>& tokens, const Instruction* instruction,
 	{
 		if (tokens.at(startingPoint).type == REGISTER)
 		{
+			bool noFurtherToken = false;
 			if (tokens.size() <= startingPoint + 1)
 			{
-				return false;
+				noFurtherToken = true;
 			}
-			if (tokens.at(startingPoint + 1).type == WIDTH_SPECIFIER)
+			if (!noFurtherToken && tokens.at(startingPoint + 1).type == WIDTH_SPECIFIER)
 			{
-				if (tokens.size() <= startingPoint + 1)
-				{
-					return false;
-				}
 				if (tokens.at(startingPoint + 1).type != COMMENT && tokens.at(startingPoint).type != REGISTER)
 				{
 					std::cerr << "Error: The Opcode '" << instruction->opcode << "' expects an X operand, but found " << token_names.at(tokens.at(startingPoint + 2).type) <<"."<< std::endl;
@@ -1130,7 +1186,7 @@ bool validateX(const std::vector<Token>& tokens, const Instruction* instruction,
 				int result = validateMemoryExpression(instruction, tokens, startingPoint);
 				if (result == -1)
 				{
-					std::cerr << "Error: The Opcode '" << instruction->opcode << "' expects a valid memory expression, but found: " << token_names.at(tokens.at(startingPoint).type) << std::endl;
+					std::cerr << "Error: The Opcode '" << instruction->opcode << "' expects a valid memory expression, but found: " << token_names.at(tokens.at(startingPoint).type) <<"." << std::endl;
 					std::cerr << "On line " << lineNo + 1 << std::endl;
 					return false;
 				}
@@ -1155,7 +1211,7 @@ bool validateX(const std::vector<Token>& tokens, const Instruction* instruction,
 					{
 						if (tokens.at(startingPoint + 2).type != IMMEDIATE_HEX && tokens.at(startingPoint + 2).type != IMMEDIATE_DEC)
 						{
-							std::cerr << "Error: The Opcode '" << instruction->opcode << "' expects an immediate value after the PC offset, but found " << token_names.at(tokens.at(startingPoint + 2).type) << std::endl;
+							std::cerr << "Error: The Opcode '" << instruction->opcode << "' expects an immediate value after the PC offset, but found " << token_names.at(tokens.at(startingPoint + 2).type) << "." << std::endl;
 							std::cerr << "On line " << lineNo + 1 << std::endl;
 							return false;
 						}
@@ -1177,7 +1233,7 @@ bool validateX(const std::vector<Token>& tokens, const Instruction* instruction,
 // check that an opcode has a valid destination, X, Y combination.
 bool validateSetup(const std::vector<Token>& tokens, const Instruction* instruction, int startingPoint, bool Dest, bool X, bool Y, bool specialDest = false, bool specialX = false, bool specialY = false, uint64_t lineNo = 0)
 {
-	if (Dest != validateDest(tokens, instruction, startingPoint, specialDest, lineNo))
+	if (Dest != validateDest(tokens, instruction, startingPoint, specialDest, lineNo, Dest))
 	{
 		return false;
 
@@ -1208,44 +1264,7 @@ bool validateSetup(const std::vector<Token>& tokens, const Instruction* instruct
 	}
 	return true;
  }
-stringResult validateString(const std::vector<Token>& tokens, uint64_t lineNo = 0) {
-	if (tokens.empty()) {
-		std::cerr << "Error: No tokens to validate." << std::endl;
-		std::cerr << "On line " << lineNo + 1 << std::endl;
-		return INVALID_STRING;
-	}
-	int balance = 0;
-	bool foundStart = false;
-	for (const auto& token : tokens) {
-		if (token.type == STRING_START || token.type == PACKED_STRING_START) {
-			balance++;
-			foundStart = true;
-		}
-		if (((token.type == TINY_STRING || token.type == PACKED_TINY_STRING) && balance > 0) || balance > 1) {
-			std::cerr << "Error: Strings may not contain Strings. If you intended to have quotes in your String, mark them like you would in C++." << std::endl;
-			std::cerr << "On line " << lineNo + 1 << std::endl;
-			return INVALID_STRING;
-		}
-		else if (token.type == STRING_END) {
-			balance--;
-		}
-		if (balance < 0) {
-			std::cerr << "Error: Mismatched string tokens." << std::endl;
-			std::cerr << "On line " << lineNo + 1 << std::endl;
-			return INVALID_STRING;
-		}
-	}
-	if (balance != 0) {
-		std::cerr << "Error: Mismatched string tokens." << std::endl;
-		std::cerr << "On line " << lineNo + 1 << std::endl;
-		return INVALID_STRING;
-	}
-	if (!foundStart)
-	{
-		return STRING_NOT_FOUND;
-	}
-	return VALID_STRING;
-}
+
 stringResult validateDataTable(const std::vector<Token>& tokens, uint64_t lineNo = 0) {
 	if (tokens.empty()) {
 	///	std::cerr << "Error: No tokens to validate." << std::endl;
@@ -1355,7 +1374,7 @@ stringResult validateLabeledConstantDefine(const std::vector<Token>& tokens, uin
 	}
 	if (tokens[2].type != EQUALS)
 	{
-		std::cerr << "Error: The name given to a constant must be followed with an =." << std::endl;
+		std::cerr << "Error: The name given to a constant must be followed with an Equals '='." << std::endl;
 		std::cerr << "On line " << lineNo + 1 << std::endl;
 		return INVALID_STRING;
 	}
@@ -1376,7 +1395,7 @@ stringResult validateLabeledConstantDefine(const std::vector<Token>& tokens, uin
 	}
 	if (defineTable.find(tokens[1].value) != defineTable.end())
 	{
-		std::cerr << "Error: 'define' directives may not have duplicate names. Duplicate values, however, are allowed." << std::endl;
+		std::cerr << "Error: 'define' directives must not have duplicate names. Duplicate values, however, are allowed." << std::endl;
 		std::cerr << "On line " << lineNo + 1 << std::endl;
 		return INVALID_STRING;
 	}
@@ -1396,9 +1415,9 @@ bool validateTokens(const std::vector<Token>& tokens, uint64_t lineNo = 0) {
 	if (tokens[0].type == COMMENT) {
 		return true;
 	}
-	std::set<tokenType> validFirstTokens = { OPCODE, JUMP_INSTRUCTION, LABEL_DEFINE, STRING_START,PACKED_STRING_START,TINY_STRING, PACKED_TINY_STRING, STRING_MID_QUOTE, STRING_END, DATA_TABLE, LABELED_CONSTANT_DEFINE };
+	std::set<tokenType> validFirstTokens = { OPCODE, JUMP_INSTRUCTION, LABEL_DEFINE,DATA_TABLE, LABELED_CONSTANT_DEFINE };
 	if (!validFirstTokens.contains(tokens[0].type)) {
-		std::cerr << "Error: First token must be one of: Opcode, Label Defintion, String, Constant Table,'define' directive."<< std::endl;
+		std::cerr << "Error: First token on a line must be one of: Opcode, Label Defintion, Constant Table,'define' directive, found a " << token_names.at(tokens[0].type) << std::endl;
 		std::cerr << "On line " << lineNo + 1 << std::endl;
 		return false;
 	}
@@ -1409,18 +1428,21 @@ bool validateTokens(const std::vector<Token>& tokens, uint64_t lineNo = 0) {
 	}
 	const Instruction* instruction = (tokens[0].type == LABEL_DEFINE) ? findInstruction(tokens[1].value) : (findInstruction(tokens[0].value));
 	const int startingPoint = (tokens[0].type == LABEL_DEFINE) ? 2 : 1;
-	if (tokens.size() > 1 &&tokens[1].type == LABEL_DEFINE) {
+	if (tokens.size() > 1 && tokens[1].type == LABEL_DEFINE) {
 		std::cerr << "Error: Only one label definition per line is allowed." << std::endl;
 		std::cerr << "On line " << lineNo + 1 << std::endl;
 		return false;
+	} 
+	if (instruction == nullptr)
+	{
+		instruction = (tokens[0].type == LABEL_DEFINE) ? findJump(tokens[1].value) : (findJump(tokens[0].value));
 	}
 	if (instruction == nullptr) {
-		bool isString = validateString(tokens,lineNo) == VALID_STRING;
 		bool isTable = validateDataTable(tokens,lineNo) == VALID_STRING;
 		bool isLCD = validateLabeledConstantDefine(tokens,lineNo) == VALID_STRING;
- 		if (!isString && !isTable && !isLCD)
+ 		if (!isTable && !isLCD)
 		{
-			std::cerr << "Error: Invalid line: '" << ((tokens[0].type == LABEL_DEFINE) ? tokens[1].value : tokens[0].value) << "'." << std::endl;
+			std::cerr << "Error: Unknown construct: '" << ((tokens[0].type == LABEL_DEFINE) ? tokens[1].value : tokens[0].value) << "'." << std::endl;
 			std::cerr << "On line " << lineNo + 1 << std::endl;
 			return false;
 		}
@@ -1449,7 +1471,7 @@ bool validateTokens(const std::vector<Token>& tokens, uint64_t lineNo = 0) {
 	case Dxy:
 		if (!validateSetup(tokens, instruction, startingPoint, true, false, false,instruction->specialDestination, instruction->specialX, instruction->specialY,lineNo))
 		{
-			std::cerr << "Error: Invalid operands for instruction '" << instruction->opcode << "'." << std::endl;
+			std::cerr << "Error: Invalid operands for instruction '" << instruction->opcode << "'.(perhaps try putting a comment on the end of the line)" << std::endl;
 			std::cerr << "On line " << lineNo + 1 << std::endl;
 			return false;
 		}
@@ -1457,7 +1479,7 @@ bool validateTokens(const std::vector<Token>& tokens, uint64_t lineNo = 0) {
 	case dXy:
 		if (!validateSetup(tokens, instruction, startingPoint, false, true, false,instruction->specialDestination, instruction->specialX, instruction->specialY,lineNo))
 		{
-			std::cerr << "Error: Invalid operands for instruction '" << instruction->opcode << "'." << std::endl;
+			std::cerr << "Error: Invalid operands for instruction '" << instruction->opcode << "'. (perhaps try putting a comment on the end of the line)" << std::endl;
 			std::cerr << "On line " << lineNo + 1 << std::endl;
 			return false;
 		}
@@ -1473,7 +1495,7 @@ bool validateTokens(const std::vector<Token>& tokens, uint64_t lineNo = 0) {
 	case dxY:
 		if (!validateSetup(tokens, instruction, startingPoint, false, false, true,instruction->specialDestination, instruction->specialX, instruction->specialY,lineNo))
 		{
-			std::cerr << "Error: Invalid operands for instruction '" << instruction->opcode << "'." << std::endl;
+			std::cerr << "Error: Invalid operands for instruction '" << instruction->opcode << "'.(perhaps try putting a comment on the end of the line)" << std::endl;
 			std::cerr << "On line " << lineNo + 1 << std::endl;
 			return false;
 		}
@@ -1515,18 +1537,58 @@ bool computeSymbolTable(std::vector<std::vector<Token>>& sourceTokens)
 	std::vector<std::string> labelReferences;
 	std::vector<int> lineNumbers;
 	bool hadError = false;
+	bool hasSeenSTJ = false;
+	int warnCounter = 0;
+	int warnCounterMax = 50;
+	bool hasSeenHLT = false;
 	for (int i = 0; i < sourceTokens.size(); i++)
 	{
-		for (int j = 0; j < sourceTokens.size(); j++)
+		bool isInTable = false;
+		bool allowImmediates = true;
+		
+		for (int j = 0; j < sourceTokens[i].size(); j++)
 		{
+
 			tokenType Type = sourceTokens[i][j].type;
 			std::string Value = sourceTokens[i][j].value;
-			bool isInPString = false;
-			bool isInString = false;
-			bool isInTable = false;
-			bool allowImmediates = true;
+
+
 			if (Type == OPCODE || Type == JUMP_INSTRUCTION || Type == IMMEDIATE_FLOAT)
 			{
+				if (Type == OPCODE && Value == "STJ")
+				{
+					hasSeenSTJ = true;
+					warnCounter = warnCounterMax;
+				}
+				if (hasSeenSTJ && Type == OPCODE)
+				{
+					warnCounter--;
+				}
+				if (!hasSeenSTJ && Type == JUMP_INSTRUCTION)
+				{
+					std::cout << "Warning: Jump instructions need a STJ instruction at some point before them (Not Necessarily Immediately). If you don't do this, you're likely to branch someplace unexpected." << std::endl;
+					std::cout << "Note: This only applies to jump instructions. This does not apply to CAL, RET, CMS or BRK." << std::endl;
+					std::cout << "On line " << i + 1 << std::endl;
+				}
+				if (hasSeenSTJ && Type == JUMP_INSTRUCTION)
+				{
+					warnCounter = warnCounterMax;
+				}
+				if (warnCounter < 1 && hasSeenSTJ)
+				{
+					std::cout << "Warning: You have a jump instruction more than " << warnCounterMax << " lines after the last STJ instruction. Just beware of what you're doing." << std::endl;
+					std::cout << "On line " << i + 1 << std::endl;
+					warnCounter = warnCounterMax;
+				}
+				if (hasSeenSTJ && warnCounter == warnCounterMax - 1)
+				{
+					if (Value == "CAL" || Value == "RET" || Value == "CMS" || Value == "BRK")
+					{
+						std::cout << "Note: A STJ is not needed for this instruction. Please don't use a STJ before it." << std::endl;
+						std::cout << "On line " << i + 1 << std::endl;
+					}
+					warnCounter = warnCounterMax;
+				}
 				addressCounter++;
 				allowImmediates = true;
 			}
@@ -1546,52 +1608,24 @@ bool computeSymbolTable(std::vector<std::vector<Token>>& sourceTokens)
 			{
 				allowImmediates = false;
 			}
-			if (!isInPString && !isInString)
+			if (Type == PACKED_STRING)
 			{
-				if (Type == PACKED_TINY_STRING)
+				addressCounter += (Value.length() - 3) / 4;
+				if ((Value.length() - 3) % 4 == 0)
 				{
-					addressCounter += (Value.length() - 3) / 4;
-				}
-				if (Type == TINY_STRING)
-				{
-					addressCounter += (Value.length() - 2) * 4;
+					// add a null terminator if the string length is a multiple of 4.
+					addressCounter++;
 				}
 			}
-			if (isInPString)
-			{
-				addressCounter += Value.length() / 4;
-			}
-			if (isInString)
-			{
-				addressCounter += Value.length() * 4;
-			}
-			if (Type == PACKED_STRING_START)
-			{
-				addressCounter += (Value.length() - 2) / 4;
-				isInPString = true;
-			}
-			if (Type == STRING_START)
+			if (Type == STRING)
 			{
 				addressCounter += (Value.length() - 1) * 4;
-			}
-			if (Type == STRING_END)
-			{
-				if (isInPString)
-				{
-					isInPString = false;
-					addressCounter = (Value.length() - 1) / 4;
-				}
-				if (isInString)
-				{
-					isInString = false;
-					addressCounter = (Value.length() - 1) * 4;
-				}
 			}
 			if (Type == DATA_TABLE)
 			{
 				isInTable = true;
 			}
-			if (isInTable && !(isInString || isInPString) && Type != IMMEDIATE_FLOAT)
+			if (isInTable && Type != IMMEDIATE_FLOAT)
 			{
 				addressCounter++;
 			}
@@ -1601,6 +1635,7 @@ bool computeSymbolTable(std::vector<std::vector<Token>>& sourceTokens)
 			}
 			if (Type == LABEL_DEFINE)
 			{
+
 				if (symbolTable.find(Value) != symbolTable.end())
 				{
 					std::cerr << "Error: Duplicate label definitions are not allowed." << std::endl;
@@ -1608,7 +1643,7 @@ bool computeSymbolTable(std::vector<std::vector<Token>>& sourceTokens)
 					hadError = true;
 				}
 				else {
-					symbolTable[Value] = addressCounter;
+					symbolTable[Value.substr(0, Value.find(':'))] = addressCounter;
 				}
 			}
 			if (Type == LABEL_REFERENCE)
@@ -1625,21 +1660,603 @@ bool computeSymbolTable(std::vector<std::vector<Token>>& sourceTokens)
 					hadError = true;
 				}
 			}
+			if (hasSeenHLT)
+			{
+				std::cerr << "Error: Instructions must not continue after the HLT instruction." << std::endl;
+				std::cerr << "On line: " << i + 1 << std::endl;
+				hadError = true;
+			}
+			if (Type == OPCODE && Value == "HLT")
+			{
+				hasSeenHLT = true;
+			}
+			
 		}
+		
 	}
+	if (!hasSeenHLT)
+	{
+		std::cout << "Warning: Searched program for a HLT instruction. Did not find a HLT instruction. Remember to have a HLT instruction at the end of the program." << std::endl;
+	}
+	std::set<std::string> usedLabels;
 	for(int l = 0; l < labelReferences.size(); l++)
 	{
 		if (symbolTable.find(labelReferences[l]) == symbolTable.end())
 		{
-			std::cerr<<"Error: Found a label reference with no matching definition. Label references must have a matching definition elsewhere in the code." << std::endl;
+			std::cerr << "Error: Found a label reference with no matching definition. Label references must have a matching definition elsewhere in the code." << std::endl;
 			std::cerr << "On line: " << lineNumbers[l] + 1 << std::endl;
 			hadError = true;
+		}
+		else {
+			usedLabels.insert(labelReferences[l]);
+		}
+	}
+	for (auto& label : symbolTable)
+	{
+		if (usedLabels.find(label.first) == usedLabels.end())
+		{
+			std::cout << "Warning: Label " << label.first << " defined, but never referenced. Please avoid dead code." << std::endl;
 		}
 	}
 
 	return !hadError;
 }
-void processFile(const std::string& filename) {
+void bytify(std::vector<Token>& line, int indexOfImm, std::vector<unsigned char>& result)
+{
+	uint32_t mask = 4;
+	for (int j = mask - 1; j >= 0; --j)
+	{
+		int imm2 = turnIntoBitpattern(line[indexOfImm]);
+		if (mask == 0)
+		{
+			break;
+		}
+		result.push_back(static_cast<unsigned char>((imm2 >> (j*8)) & 0xFF));
+	}
+}
+void bytify(std::vector<Token>& line, std::vector<unsigned char>& result, uint32_t value, bool forceNarrow = false)
+{
+	uint32_t mask = (forceNarrow) ? 2 : 4;
+	for (int j = mask - 1; j >= 0; --j)
+	{
+		if (mask == 0)
+		{
+			break;
+		}
+		result.push_back(static_cast<unsigned char>((value >> (j *8)) & 0xFF ));
+
+		
+	}
+}
+void handleBranch(std::vector<Token>& line, std::vector<unsigned char>& result, tokenType Type, int i, bool isSTJ, std::string Value)
+{
+	static int shortPointerCounter;
+	static bool foundPC = false;
+	static bool foundImm = false;
+	static bool foundMemory = false;
+	static bool foundIndirection = false;
+	static bool isLabelReference = false;
+	static bool isShortPointer = false;
+	static int indexOfClosingBracket = 0;
+	static int indexOfImm = 0;
+	static int indexOfPlus = 0;
+	static std::vector<int> registerIndices = {};
+	static int mode = 0;
+	// we don't bother validating this ourselves because validateMemoryExpression() does it for us. 
+	if (Type == PC)
+	{
+		shortPointerCounter++;
+		foundPC = true;
+	}
+	if (Type == PLUS)
+	{
+		shortPointerCounter++;
+		indexOfPlus = i;
+	}
+	if (Type == MEMORY_ADDRESS)
+	{
+		foundMemory = true;
+	}
+	if (Type == OPEN_SQUARE_BRACKET)
+	{
+		foundIndirection = true;
+	}
+	if (Type == CLOSE_SQUARE_BRACKET && i < line.size() - 1)
+	{
+		indexOfClosingBracket = i;
+	}
+	if (Type == IMMEDIATE_DEC || Type == IMMEDIATE_HEX)
+	{
+		shortPointerCounter++;
+		foundImm = true;
+		indexOfImm = i;
+	}
+	if (Type == REGISTER)
+	{
+		registerIndices.push_back(i);
+	}
+	if (Type == LABEL_REFERENCE)
+	{
+		foundImm = true;
+		indexOfImm = i;
+		isLabelReference = true;
+	}
+	if (shortPointerCounter == 3)
+	{
+		mode = 0xC0; // short pointer PC + 1
+		isShortPointer = true;
+	}
+	else if (foundPC && !foundImm)
+	{
+		mode = 0x80; // PC PC
+	}
+	else if ((foundImm && !foundPC))
+	{
+		mode = 0x40; // immediate 0xAAAAA
+	}
+	if (registerIndices.size() == 0)
+	{
+		registerIndices.push_back(0);
+	}
+	if (foundMemory)
+	{
+		if (!foundIndirection)
+		{
+			mode |= 0x10; // Pointer, Indexed: M$[X + Rii]
+		}
+		else if (indexOfPlus < indexOfClosingBracket)
+		{
+			mode |= 0x20; // Indirect Indexed: M$[[X] + Rii]
+		}
+		else if (indexOfPlus > indexOfClosingBracket)
+		{
+			mode |= 0x30; // Indexed Indirect: M$[[X + Rii]]
+		}
+	}
+	if (registerIndices.size() > 0)
+	{
+		int firstRegister = turnIntoBitpattern(line[registerIndices[0]]);
+		int valueToAddToBase = (firstRegister & 0x30) >> 4;
+		if (isSTJ)
+		{
+			result.push_back(static_cast<unsigned char>(0x1A + valueToAddToBase));
+		}
+		else {
+			result.push_back(static_cast<unsigned char>(0x1F + valueToAddToBase));
+		}
+		if ((mode & 0xC0) != 0xC0)
+		{
+			result.push_back(static_cast<unsigned char>(mode | (firstRegister & 0xF)));
+			if (registerIndices.size() > 1)
+			{
+				result.push_back(static_cast<unsigned char>(turnIntoBitpattern(line[registerIndices[1]]) & 0x3F));
+				result.push_back(static_cast<unsigned char>(0x00));
+			}
+			else
+			{
+				result.push_back(static_cast<unsigned char>(0x00));
+				result.push_back(static_cast<unsigned char>(0x00));
+			}
+		}
+		else {
+			if (isShortPointer && (foundImm && !isLabelReference))
+			{
+				int immediate = turnIntoBitpattern(line[indexOfImm]);
+				unsigned char immHi = (immediate & 0xFF00) >> 8;
+				unsigned char immLo = immediate & 0xFF;
+				result.push_back(immHi);
+				result.push_back(immLo);
+			}
+			else {
+				if (foundImm && !isLabelReference)
+				{
+					bytify(line,indexOfImm, result);
+
+				}if (foundImm && isLabelReference)
+				{
+					uint32_t address = symbolTable.at(Value) & 0xFFFFFFFF;
+					bytify(line, result, address);
+				}
+			}
+		}
+
+	}
+}
+bool handleMemory(std::vector<Token>& line, std::vector<unsigned char>& result, tokenType Type, int i, bool isLDM, std::string Value)
+{
+	static int startingPoint = 0;
+	static bool foundMemStart = false;
+	static int bouncebackCounter = 0;
+	static bool isBounceback = false;
+	static Token DstReg;
+	static Token DstWidth;
+	static bool explicitWidth = false;
+	static bool hasRegister = false;
+	if (!foundMemStart)
+	{
+		if (Type == MEMORY_ADDRESS)
+		{
+			foundMemStart = true;
+			startingPoint = i;
+		}
+		if (isLDM && Type == REGISTER)
+		{
+			DstReg = line[i];
+			hasRegister = true;
+		}
+		if (isLDM && Type == WIDTH_SPECIFIER)
+		{
+			DstWidth = line[i];
+			explicitWidth = true;
+		}
+
+
+	}
+	if (!explicitWidth && hasRegister)
+	{
+		DstWidth = Token{ WIDTH_SPECIFIER,"(W32)" };
+		explicitWidth = true;
+	}
+	else {
+		static int bouncebackRegister = 0;
+		if (Type == BOUNCEBACK_MODE || Type == OPEN_ROUND_BRACKET || Type == REGISTER || Type == CLOSE_ROUND_BRACKET ||Type == COLON)
+		{
+			bouncebackCounter++;
+		}
+		if (Type == REGISTER && bouncebackCounter == 3)
+		{
+			bouncebackRegister = turnIntoBitpattern(line[i]) & 0x3F;
+		}
+		if (bouncebackCounter == 5)
+		{
+			startingPoint += 5;
+			isBounceback = true;
+		}
+		static int mode = 0;
+		static int indexOfPlus = 0;
+		static int indexOfSquare = 0;
+		static bool hasSeenFirstRegister = false;
+		static bool hasSeenSecondRegister = false;
+		static bool isLabel = false;
+		static int indexOfImm = 0;
+		static std::vector<int> registerIndices;
+		if (i > startingPoint)
+		{
+			if (Type == REGISTER && !hasSeenSecondRegister && hasSeenFirstRegister)
+			{
+				hasSeenSecondRegister = true;
+				registerIndices.push_back(i);
+			}
+			if (Type == REGISTER && !hasSeenFirstRegister)
+			{
+				registerIndices.push_back(i);
+				hasSeenFirstRegister = true;
+			}
+
+			if (Type == PC)
+			{
+				mode = 0x8; //PC - indexed
+			}
+			static uint32_t encodedValue = 0;
+			static bool assigned = false;
+			if (Type == IMMEDIATE_HEX || Type == LABEL_REFERENCE || Type == IMMEDIATE_DEC)
+			{
+				if (!hasSeenFirstRegister)
+				{
+					mode = 0x4; // immediate
+				}
+				else {
+					mode = 0x7;
+				}
+				if (Type == IMMEDIATE_HEX || Type == IMMEDIATE_DEC)
+				{
+					encodedValue = turnIntoBitpattern(line[i]);
+					assigned = true;
+				}
+				indexOfImm = i;
+				if (Type == LABEL_REFERENCE)
+				{
+					isLabel = true;
+					if (defineTable.find(Value) != defineTable.end())
+					{
+						encodedValue = defineTable.at(Value);
+					}
+					if (symbolTable.find(Value) != symbolTable.end())
+					{
+						encodedValue = static_cast<uint32_t>(symbolTable.at(Value) & 0xFFFF'FFFF);
+					}
+					assigned = true;
+				}
+			}
+			if (Type == OPEN_SQUARE_BRACKET)
+			{
+				mode = 0xC; // indexed indirect
+			}
+			if (Type == CLOSE_SQUARE_BRACKET && i < line.size() - 1)
+			{
+				indexOfSquare = i;
+			}
+			if (Type == PLUS)
+			{
+				indexOfSquare = i;
+			}
+			if (indexOfSquare < indexOfPlus && mode == 0xC)
+			{
+				mode = 0xF; // indirect indexed
+			}
+			if (Type == EQUALS)
+			{
+				mode = 0x3;
+			}
+			if (Type == WIDTH_SPECIFIER && (mode & 3) == 0)
+			{
+				mode |= turnIntoBitpattern(line[i]);
+			}
+			int RegA = 0;
+			int RegB = 0;
+			if (hasSeenFirstRegister)
+			{
+				RegA = turnIntoBitpattern(line[registerIndices[0]]) & 0x3F;
+			}
+			if (hasSeenSecondRegister)
+			{
+				RegB = turnIntoBitpattern(line[registerIndices[0]]) & 0x3F;
+			}
+			int modeHi = (mode & 0xC) >> 2;
+			int modeLo = (mode & 0x3);
+			unsigned char op = 0;
+			if (i > line.size() - 2)
+			{
+				if (isBounceback)
+				{
+					if (isLDM)
+					{
+						op = 0x40;
+					}
+					else {
+						op = 0x80;
+					}
+					op |= bouncebackRegister;
+				}
+				else {
+					op = (isLDM) ? 0x18 : 0x19;
+				}
+				result.push_back(op);
+				int width = turnIntoBitpattern(DstWidth);
+				int reg = turnIntoBitpattern(DstReg);
+				width <<= 6;
+				reg |= width;
+
+				int finalMode = 0;
+				/*
+				desired bitpattern:
+				FEDCBA9876543210
+				MMBBBBBBAAIIIIII
+				*/
+				finalMode |= modeHi;
+				finalMode <<= 6;
+				finalMode |= RegA;
+				finalMode << 2;
+				finalMode |= modeLo;
+				finalMode << 6;
+				finalMode |= RegB;
+				if (!isLDM)
+				{
+					bytify(line, result, finalMode,true);
+					result.push_back(reg);
+					if (assigned)
+					{
+						bytify(line, result, encodedValue, false);
+					}
+					return false;
+				}
+				else {
+					result.push_back(reg);
+					bytify(line, result, finalMode,true);
+					if (assigned)
+					{
+						bytify(line, result, encodedValue, false);
+					}
+					return false;
+				}
+			}
+		}
+
+	}
+	return true; 
+}
+std::vector<unsigned char> encodeLine(std::vector<Token>& line)
+{
+	std::vector<unsigned char> result;
+	bool isInMem = false;
+	bool isSTJ = false;
+	bool isLDM = false;
+	bool isInBranch = false;
+	bool specialJumpOperand = false;
+	bool isEAMSET = false;
+	bool hasOpcode = false;
+	bool immFound = false;
+	std::vector<int> indicesOfImms;
+	for (int i = 0; i < line.size(); i++)
+	{
+		tokenType Type = line[i].type;
+		std::string Value = line[i].value;
+
+		if (Type == JUMP_INSTRUCTION || Type == OPCODE)
+		{
+			if (Type == JUMP_INSTRUCTION)
+			{
+				if (!specialJumpOperand)
+				{
+					result.push_back(static_cast<unsigned char>(0x1E));
+				}
+				for (auto j : validJumpInstructions)
+				{
+					if (Value == j.opcode)
+					{
+						result.push_back(static_cast<unsigned char>(j.encoding));
+					}
+				}
+				hasOpcode = true;
+			}
+			else if (Type == OPCODE)
+			{
+				if (Value == "LDM" || Value == "STM")
+				{
+					isInMem = true;
+				}
+				if (Value == "LDM")
+				{
+					isLDM = true;
+				}
+				if (Value == "CAL" || Value == "STJ")
+				{
+					isInBranch = true;
+				}
+				if (Value == "STJ")
+				{
+					isSTJ = true;
+				}
+				if (!isInMem && !isInBranch)
+				{
+
+					const Instruction* instr = findInstruction(Value);
+					result.push_back(static_cast<unsigned char>(instr->encoding));
+				}
+				if (Value == "BRK" || Value == "CMS")
+				{
+					specialJumpOperand = true;
+				}
+				if (Value == "EAM.SET")
+				{
+					isEAMSET = true;
+				}
+				hasOpcode = true;
+			}
+			
+			
+		}
+		bool out = false;
+		if (isInBranch)
+		{
+			handleBranch(line, result, Type, i, isSTJ, Value);
+		}
+		if (isInMem) // look for i == 7
+		{
+		 handleMemory(line, result, Type, i, isLDM, Value);
+		}
+		int id = 0;
+	
+		
+	
+		if (!isInBranch && !isInMem)
+		{
+			if (Type == WIDTH_SPECIFIER)
+			{
+				id = (turnIntoBitpattern(line[i]) << 6);
+				immFound = false;
+			}
+			if (Type == REGISTER)
+			{
+				id |= (turnIntoBitpattern(line[i]));
+				result.push_back(static_cast<unsigned char>(id));
+				immFound = false; 
+			}
+			if ((Type == IMMEDIATE_DEC || Type == IMMEDIATE_FLOAT || Type == IMMEDIATE_HEX || Type == LABEL_REFERENCE) && hasOpcode)
+			{
+				result.push_back(static_cast<unsigned char>(0xC0));
+				indicesOfImms.push_back(i);
+				immFound = !immFound;
+			}
+		}
+		if (Type == LABEL_REFERENCE)
+		{
+			if (indicesOfImms.size() == 0)
+			{
+				if (defineTable.find(Value) != defineTable.end())
+				{
+					bytify(line, result, defineTable.at(Value));
+				}
+				if (symbolTable.find(Value) != symbolTable.end())
+				{
+					if (isEAMSET)
+					{
+						bytify(line, result, static_cast<uint32_t>(symbolTable.at(Value) & 0xFFFF'FFFF'0000'0000 >> 32));
+					}
+					else {
+						bytify(line, result, static_cast<uint32_t>(symbolTable.at(Value) & 0xFFFF'FFFF));
+					}
+				}
+			}
+			else
+			{
+				if (!immFound)
+				{
+
+					for (int k = 0; k < indicesOfImms.size(); k++)
+					{
+						std::string ghostOfValue = line[indicesOfImms[k]].value;
+						if (defineTable.find(ghostOfValue) != defineTable.end())
+						{
+							bytify(line, result, defineTable.at(ghostOfValue));
+						}
+						if (symbolTable.find(ghostOfValue) != symbolTable.end())
+						{
+							if (isEAMSET)
+							{
+								bytify(line, result, static_cast<uint32_t>(symbolTable.at(ghostOfValue) & 0xFFFF'FFFF'0000'0000 >> 32));
+							}
+							else {
+								bytify(line, result, static_cast<uint32_t>(symbolTable.at(ghostOfValue) & 0xFFFF'FFFF));
+							}
+						}
+					}
+				}
+			}
+			
+		}
+		if ((!isInMem && !isInBranch))
+		{
+			if (indicesOfImms.size() == 0 && (Type == IMMEDIATE_DEC || Type == IMMEDIATE_HEX || Type == IMMEDIATE_FLOAT))
+			{
+				uint32_t pattern = turnIntoBitpattern(line[i]);
+				bytify(line, result, pattern);
+			}
+			else {
+				if (!immFound)
+				{
+					for (int k = 0; k < indicesOfImms.size(); k++)
+					{
+						bytify(line, result, turnIntoBitpattern(line[indicesOfImms[k]]));
+					}
+				}
+			}
+		}
+		if (Type == STRING)
+		{
+			for (int c = 1; c < Value.size() - 1; c++)
+			{
+				result.push_back('\0');
+				result.push_back('\0');
+				result.push_back('\0');
+				result.push_back(Value[c]);
+			
+			}
+		}
+		if (Type == PACKED_STRING)
+		{
+			for (int c = 2; c < Value.size() - 1; c++)
+			{
+				result.push_back(Value[c]);
+			}
+		}
+		
+	}
+	return result;
+}
+
+void processFile(const std::string& filename, const std::string& output = "NONE.txt")
+{
 	std::ifstream file(filename);
 	if (!file.is_open()) {
 		std::cerr << "Error: Could not open file " << filename << std::endl;
@@ -1662,18 +2279,27 @@ void processFile(const std::string& filename) {
 			else {
 				justStop = true;
 			}
-		}
+		} 
 	}
 	if (!justStop)
 	{
 		computeSymbolTable(all_lines);
+		//std::ofstream file_out(output);
+		for (auto d : defineTable)
+		{
+			std::cout<< d.first << ":" << std::hex << d.second << std::endl;
+ 		}
+		for (auto s : symbolTable)
+		{
+			std::cout << s.first << ":" << std::hex << s.second << std::endl;
+		}
 	}
 	file.close();
 }
 
 int main()
 {
-	std::cout << "Welcome to this RR32X Assembler! \n" << std::endl;
+	std::cout << "Welcome to RR32X Mk.9 Developer's Command-line Utility. \n" << std::endl;
 	std::cout << "Hint: If you see a On Line X, for your convenience, those numbers start at 1." << std::endl;
 	std::cout << "Hint: use 'help' to see what this tool can do." << std::endl;
 	/* For initial testing, A test line will be used to test how lines shall be processed. This will be replaced with a file input later on.
@@ -1683,7 +2309,38 @@ int main()
 		std::string command;
 		std::cout << "Enter a command: ";
 		std::getline(std::cin, command);
-		if (command == "validate_single")
+		if (command == "encode_line")
+		{
+			std::string input;
+			std::cout << "Enter the line to validate: ";
+			std::getline(std::cin, input);
+			std::string testLine = input;
+			std::vector<Token> tokens = tokenizeLine(testLine);
+			bool isValid = validateTokens(tokens, 0);
+			if (isValid)
+			{
+				std::cout << "Line is valid!" << std::endl;
+
+				std::vector<unsigned char> LN = encodeLine(tokens);
+				std::cout<<"Ascii:";
+				for (auto l : LN)
+				{
+					std::cout << l;
+				}
+				std::cout<<std::endl;
+				std::cout << "Hex: ";
+				for (auto l : LN)
+				{
+					printf("%2X,", l);
+				}
+
+			}
+			else {
+				std::cout << "Line is not valid! see Above." << std::endl;
+			}
+			std::cout << std::endl;
+		}
+		else if (command == "validate_line")
 		{
 			std::string input;
 			std::cout << "Enter the line to validate: ";
@@ -1696,22 +2353,27 @@ int main()
 				std::cout << "Line is valid!" << std::endl;
 			}
 			else {
-				std::cout << "Line is not valid! see Above." << std::endl;
+				std::cout << "Line not valid. See above." << std::endl;
 			}
-			std::cout << std::endl;
-		}else if (command == "assemble_file")
+		}
+		
+		else if (command == "assemble_file")
 		{
 			std::string filename;
+			std::string outputName;
 			std::cout << "Enter the filepath to the file you wish to assemble: ";
 			std::cin >> filename;
-			processFile(filename);
+			std::cout << "Enter the name of the output file: ";
+			std::cin >> outputName;
+			processFile(filename,outputName);
 			std::cout << std::endl;
 		}else if (command == "help")
 		{
 			std::cout << "All known commands and what they do:" << std::endl;
-			std::cout << "validate_single  check if one line of assembly is valid" << std::endl;
+			std::cout << "encode_line  Encodes and validates one line of assembly. Will show errors if not valid, and ascii/hex encoding if it is." << std::endl;
+			std::cout << "validate_line Validates one line of assembly without encoding it. Will show errors if not valid. " << std::endl;
 			std::cout << "exit_program  exits this program" << std::endl;
-			std::cout << "assemble_file   enter a filename to assemble a whole file" << std::endl;
+			std::cout << "assemble_file  enter a filename to assemble a whole file" << std::endl;
 			std::cout << "help  shows this list" << std::endl;
 			std::cout << std::endl;
 		}
