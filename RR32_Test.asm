@@ -15,7 +15,7 @@ loop:
 		BYTESEL R01
 		LDM R02(W08), M$[(R00)(W08)]
 		MULL R03, 8, R02
-		SHL.C R02,R02, R03
+		SHR.C R02,R02, R03
 		BYTESEL 0
 		STM M$[Terminal], R02(W08)
 		AND R03, R01, 0x03
