@@ -14,7 +14,7 @@ print_string:
 	XOR R04, R04, R04
 loop:
 		BYTESEL R01
-		LDM R02(W08), M$[(R00 + R04)(W08)]
+		LDM R02, M$[(R00 + R04)(W08)]
 		MULL R03, 8, R02
 		SHR.C R02,R02, R03
 		BYTESEL 0
