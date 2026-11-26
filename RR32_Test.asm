@@ -11,13 +11,14 @@ print_string:
 	ADD R00, 0, String_table
 	ADD R01, 0, -1
 	XOR R02, R02, R02
+	XOR R04, R04, R04
 loop:
 		BYTESEL R01
-		LDM R02(W08), M$[(R00)(W08)]
+		LDM R02(W08), M$[(R00 + R04)(W08)]
 		MULL R03, 8, R02
 		SHR.C R02,R02, R03
 		BYTESEL 0
-		STM M$[Terminal], R02(W08)
+		STM M$[Terminal], R02
 		AND R03, R01, 0x03
 		STJ dont_advance
 		JNE R03, 0
