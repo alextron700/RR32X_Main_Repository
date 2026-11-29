@@ -11,7 +11,7 @@ SAMPLE.asm
 0x48656C6C 6F205772 6C642100 TABLE[P"Hello World!"]
 
 print_string:
-0x0200C0C0 00000000 00000003  ADD R00, 0, String_Table ; *string
+0x0200C0C0 00000000 00000003  ADD R00, 0, StringTable ; *string
 0x0201C0C0 00000000 FFFFFFFF  ADD R01, 0, -1 ; byte_portion
 0x0A020202                    XOR R02, R02, R02
                          loop:
@@ -27,7 +27,7 @@ print_string:
 0x020000C0 00000001           ADD R00, R00, 1 ; *string++
                  dont_advance:
 0x040101C0 00000001           SUB R01, R01, 1 ; byte_portion--
-0x1A40000 0000'000D           STJ loop ; go back to the top of the loop
+0x1A400000 0000000D           STJ loop ; go back to the top of the loop
 0x1E050000			          JNE R02, 0
 0x3E000000					  HLT
 */
@@ -54,6 +54,7 @@ Built to show what I can do without the aid of artificial intelligence. This pro
 #include <bit>
 #include <algorithm>
 #include <cctype>
+#include "ObjectFile.h"
 enum tokenType{
 	OPCODE,
 	REGISTER,
@@ -205,44 +206,280 @@ const std::vector<Instruction> optable = {
 // JNE = Jump if Not Equal
 // JGE = Jump if Greater than or Equal
 // JMP = Jump Unconditionally
-// JCC = Jump if Carry Clear
-// JCS = Jump if Carry Set
-// JVF = Jump if floating point valid (Not NaN)
-// JFN = Jump if floating point finite (Not Infinity)
+// JMS = jump mask set (X & Y) == Y
+// JMC = jump mask clear (X & Y) == 0
 // The .U variants are for unsigned comparisons, .F is for comparisons with floating point numbers, and .FA is for comparisons with floating point numbers using absolute values. 
-const std::vector<Instruction> validJumpInstructions = {
-	{"NIL",0x00,dxy }, // this is how individual jump instructions are encoded as a sub-code of the jump instruction.  
-	{"JLT",0x01,dXY },
-	{"JEQ",0x02,dXY },
-	{"JLE",0x03,dXY },
-	{"JGT",0x04,dXY },
-	{"JNE",0x05,dXY },
-	{"JGE",0x06,dXY },
-	{"JMP",0x07,dxy },
-	{"JCC",0x08,dxy },
-	{"JLT.U",0x09,dXY },
-	{"JEQ.U",0x0A,dXY },
-	{"JLE.U",0x0B,dXY },
-	{"JGT.U",0x0C,dXY },
-	{"JNE.U",0x0D,dXY },
-	{"JGE.U",0x0E,dXY },
-	{"JCS",0x0F,dxy },
-	{"JVF",0x10,dXy },
-	{"JLT.F",0x11,dXY },
-	{"JEQ.F",0x12,dXy },
-	{"JLE.F",0x13,dXY },
-	{"JGT.F",0x14,dXY },
-	{"JNE.F",0x15,dXY },
-	{"JGE.F",0x16,dXY },
-	{"JFN",0x17,dXy },
-	{"UNUSED" ,0x18,dxy },
-	{"JLT.FA",0x19,dXY },
-	{"JEQ.FA",0x1A,dXy },
-	{"JLE.FA",0x1B,dXY },
-	{"JGT.FA",0x1C,dXY },
-	{"JNE.FA",0x1D,dXY },
-	{"JGE.FA",0x1E ,dXY},
-	{"UNUSED",0x1F,dxy}
+//D = Decrement, M = Memory, R = pre-operate, I = increment
+
+// M I P F U G E L
+const std::map<std::string,Instruction>validJumpInstructions =
+{
+	{"NIL",Instruction{"NIL",0x00,dxy}},
+	{"JLT",Instruction{"JLT",0x01, dXY}},
+	{"JEQ",Instruction{"JEQ",0x02,dXY}}, 
+	{"JLE",Instruction{"JLE",0x03,dXY}},
+	{"JGT",Instruction{"JGT",0x04,dXY}}, 
+	{"JNE",Instruction{"JNE",0x05,dXY}},
+	{"JGE",Instruction{"JGE",0x06,dXY}},   
+	{"JMP",Instruction{"JMP",0x07,dXY}},
+	{"JCC",Instruction{"JCC",0x08,dxy}},
+	{"JLT.U",Instruction{"JLT.U",0x09, dXY}},
+	{"JEQ.U",Instruction{"JEQ.U",0x0A,dXY}},
+	{"JLE.U",Instruction{"JLE.U",0x0B,dXY}},
+	{"JGT.U",Instruction{"JGT.U",0x0C,dXY}},
+	{"JNE.U",Instruction{"JNE.U",0x0D,dXY}},
+	{"JGE.U",Instruction{"JGE.U",0x0E,dXY}},
+	{"JCS",Instruction{"JCS",0x0F,dxy}},
+	{"JVF",Instruction{"JVF",0x10,dXy}},
+	{"JLT.F",Instruction{"JLT.F",0x11, dXY}},
+	{"JEQ.F",Instruction{"JEQ.F",0x12,dXY}},
+	{"JLE.F",Instruction{"JLE.F",0x13,dXY}},
+	{"JGT.F",Instruction{"JGT.F",0x14,dXY}},
+	{"JNE.F",Instruction{"JNE.F",0x15,dXY}},
+	{"JGE.F",Instruction{"JGE.F",0x16,dXY}},
+	{"JFN",Instruction{"JFN",0x17,dXy}},
+	{"JMC",Instruction{"JMC",0x18,dXY}},
+	{"JLT.FA",Instruction{"JLT.FA",0x19, dXY}},
+	{"JEQ.FA",Instruction{"JEQ.FA",0x1A,dXY}},
+	{"JLE.FA",Instruction{"JLE.FA",0x1B,dXY}},
+	{"JGT.FA",Instruction{"JGT.FA",0x1C,dXY}},
+	{"JNE.FA",Instruction{"JNE.FA",0x1D,dXY}},
+	{"JGE.FA",Instruction{"JGE.FA",0x1E,dXY}},
+	{"JMS",Instruction{"JMS",0x1F,dXY}},
+
+	{"UNUSED0",Instruction{"UNUSED",0x20,dxy}},
+	{"DJLT",Instruction{"DJLT",0x21, dXY}},
+	{"DJEQ",Instruction{"DJEQ",0x22,dXY}},
+	{"DJLE",Instruction{"DJLE",0x23,dXY}},
+	{"IJGT",Instruction{"IJGT",0x24,dXY}},
+	{"IJNE",Instruction{"IJNE",0x25,dXY}},
+	{"IJGE",Instruction{"IJGE",0x26,dXY}},
+	{"UNUSED1",Instruction{"UNUSED",0x27,dXY}},
+	{"UNUSED2",Instruction{"UNUSED",0x28,dXY}},
+	{"DJLT.U",Instruction{"DJLT.U",0x29, dXY}},
+	{"DJEQ.U",Instruction{"DJEQ.U",0x2A,dXY}},
+	{"DJLE.U",Instruction{"DJLE.U",0x2B,dXY}},
+	{"IJGT.U",Instruction{"IJGT.U",0x2C,dXY}},
+	{"IJNE.U",Instruction{"IJNE.U",0x2D,dXY}},
+	{"IJGE.U",Instruction{"IJGE.U",0x2E,dXY}},
+	{"UNUSED3",Instruction{"UNUSED",0x2F,dXY}},
+	{"UNUSED4",Instruction{"UNUSED",0x30,dXY}},
+	{"DJLT.F",Instruction{"DJLT.F",0x31, dXY}},
+	{"DJEQ.F",Instruction{"DJEQ.F",0x32,dXY}},
+	{"DJLE.F",Instruction{"DJLE.F",0x33,dXY}},
+	{"IJGT.F",Instruction{"IJGT.F",0x34,dXY}},
+	{"IJNE.F",Instruction{"IJNE.F",0x35,dXY}},
+	{"IJGE.F",Instruction{"IJGE.F",0x36,dXY}},
+	{"UNUSED5",Instruction{"UNUSED",0x37,dXY}},
+	{"IJMC",Instruction{"IJMC",0x38,dXY}},
+	{"DJLT.FA",Instruction{"DJLT.FA",0x39, dXY}},
+	{"DJEQ.FA",Instruction{"DJEQ.FA",0x3A,dXY}},
+	{"DJLE.FA",Instruction{"DJLE.FA",0x3B,dXY}},
+	{"IJGT.FA",Instruction{"IJGT.FA",0x3C,dXY}},
+	{"IJNE.FA",Instruction{"IJNE.FA",0x3D,dXY}},
+	{"IJGE.FA",Instruction{"IJGE.FA",0x3E,dXY}},
+	{"DJMS",Instruction{"DJMS",0x3F,dXY}},
+
+
+	{"UNUSED6",Instruction{"UNUSED",0x40,dXY}},
+	{"IJLT",Instruction{"IJLT",0x41, dXY}},
+	{"IJEQ",Instruction{"IJEQ",0x42,dXY}},
+	{"IJLE",Instruction{"IJLE",0x43,dXY}},
+	{"DJGT",Instruction{"DJGT",0x44,dXY}},
+	{"DJNE",Instruction{"DJNE",0x45,dXY}},
+	{"DJGE",Instruction{"DJGE",0x46,dXY}},
+	{"UNUSED7",Instruction{"UNUSED",0x47,dXY}},
+	{"UNUSED8",Instruction{"UNUSED",0x48,dXY}},
+	{"IJLT.U",Instruction{"IJLT.U",0x49, dXY}},
+	{"IJEQ.U",Instruction{"IJEQ.U",0x4A,dXY}},
+	{"IJLE.U",Instruction{"IJLE.U",0x4B,dXY}},
+	{"DJGT.U",Instruction{"DJGT.U",0x4C,dXY}},
+	{"DJNE.U",Instruction{"DJNE.U",0x4D,dXY}},
+	{"DJGE.U",Instruction{"DJGE.U",0x4E,dXY}},
+	{"UNUSED9",Instruction{"UNUSED",0x4F,dXY}},
+	{"UNUSEDA",Instruction{"UNUSED",0x50,dXY}},
+	{"IJLT.F",Instruction{"IJLT.F",0x51, dXY}},
+	{"IJEQ.F",Instruction{"IJEQ.F",0x52,dXY}},
+	{"IJLE.F",Instruction{"IJLE.F",0x53,dXY}},
+	{"DJGT.F",Instruction{"DJGT.F",0x54,dXY}},
+	{"DJNE.F",Instruction{"DJNE.F",0x55,dXY}},
+	{"DJGE.F",Instruction{"DJGE.F",0x56,dXY}},
+	{"UNUSEDB",Instruction{"UNUSED",0x57,dXY}},
+	{"DJMC",Instruction{"DJMC",0x58,dXY}},
+	{"IJLT.FA",Instruction{"IJLT.FA",0x59, dXY}},
+	{"IJEQ.FA",Instruction{"IJEQ.FA",0x5A,dXY}},
+	{"IJLE.FA",Instruction{"IJLE.FA",0x5B,dXY}},
+	{"DJGT.FA",Instruction{"DJGT.FA",0x5C,dXY}},
+	{"DJNE.FA",Instruction{"DJNE.FA",0x5D,dXY}},
+	{"DJGE.FA",Instruction{"DJGE.FA",0x5E,dXY}},
+	{"IJMS",Instruction{"IJMS",0x5F,dXY}},
+
+	{"UNUSEDC",Instruction{"UNUSED",0x60,dXY}},
+	{"IJLT.R",Instruction{"IJLT.R",0x61, dXY}},
+	{"IJEQ.R",Instruction{"IJEQ.R",0x62,dXY}},
+	{"IJLE.R",Instruction{"IJLE.R",0x63,dXY}},
+	{"DJGT.R",Instruction{"DJGT.R",0x64,dXY}},
+	{"DJNE.R",Instruction{"DJNE.R",0x65,dXY}},
+	{"DJGE.R",Instruction{"DJGE.R",0x66,dXY}},
+	{"UNUSEDD",Instruction{"UNUSED",0x67,dXY}},
+	{"UNUSEDE",Instruction{"UNUSED",0x68,dXY}},
+	{"DJLT.UR",Instruction{"DJLT.UR",0x69, dXY}},
+	{"DJEQ.UR",Instruction{"DJEQ.UR",0x6A,dXY}},
+	{"DJLE.UR",Instruction{"DJLE.UR",0x6B,dXY}},
+	{"IJGT.UR",Instruction{"IJGT.UR",0x6C,dXY}},
+	{"IJNE.UR",Instruction{"IJNE.UR",0x6D,dXY}},
+	{"IJGE.UR",Instruction{"IJGE.UR",0x6E,dXY}},
+	{"UNUSEDF",Instruction{"UNUSED",0x6F,dXY}},
+	{"UNUSED10",Instruction{"UNUSED",0x70,dXY}},
+	{"DJLT.FR",Instruction{"DJLT.FR",0x71, dXY}},
+	{"DJEQ.FR",Instruction{"DJEQ.FR",0x72,dXY}},
+	{"DJLE.FR",Instruction{"DJLE.FR",0x73,dXY}},
+	{"IJGT.FR",Instruction{"IJGT.FR",0x74,dXY}},
+	{"IJNE.FR",Instruction{"IJNE.FR",0x75,dXY}},
+	{"IJGE.FR",Instruction{"IJGE.FR",0x76,dXY}},
+	{"UNUSED11",Instruction{"UNUSED",0x77,dXY}},
+	{"IJMC.R",Instruction{"DJMC.R",0x78,dXY}},
+	{"DJLT.FAR",Instruction{"IJLT.FAR",0x79, dXY}},
+	{"DJEQ.FAR",Instruction{"IJEQ.FAR",0x7A,dXY}},
+	{"DJLE.FAR",Instruction{"IJLE.FAR",0x7B,dXY}},
+	{"DJGT.FAR",Instruction{"DJGT.FAR",0x7C,dXY}},
+	{"IJNE.FAR",Instruction{"DJNE.FAR",0x7D,dXY}},
+	{"IJGE.FAR",Instruction{"DJGE.FAR",0x7E,dXY}},
+	{"IJMS.R",Instruction{"IJMS.R",0x7F,dXY}},
+
+	{ "UNUSED12",Instruction{"UNUSED",0x80,dXY} },
+	{ "JLT.M",Instruction{"JLT.M",0x81, dXY,false,true,false} },
+	{ "JEQ.M",Instruction{"JEQ.M",0x82,dXY,false,true,false} },
+	{ "JLE.M",Instruction{"JLE.M",0x83,dXY,false,true,false} },
+	{ "JGT.M",Instruction{"JGT.M",0x84,dXY,false,true,false} },
+	{ "JNE.M",Instruction{"JNE.M",0x85,dXY,false,true,false} },
+	{ "JGE.M",Instruction{"JGE.M",0x86,dXY,false,true,false} },
+	{ "UNUSED13",Instruction{"UNUSED",0x87,dxy} },
+	{ "UNUSED14",Instruction{"UNUSED",0x88,dxy} },
+	{ "JLT.UM",Instruction{"JLT.UM",0x89, dXY,false,true,false} },
+	{ "JEQ.UM",Instruction{"JEQ.UM",0x8A,dXY,false,true,false} },
+	{ "JLE.UM",Instruction{"JLE.UM",0x8B,dXY,false,true,false} },
+	{ "JGT.UM",Instruction{"JGT.UM",0x8C,dXY,false,true,false} },
+	{ "JNE.UM",Instruction{"JNE.UM",0x8D,dXY,false,true,false} },
+	{ "JGE.UM",Instruction{"JGE.UM",0x8E,dXY,false,true,false} },
+	{ "UNUSED15",Instruction{"UNUSED",0x8F,dxy} },
+	{ "JVF.M",Instruction{"JVF.M",0x90,dXy,false,true,false}},
+	{ "JLT.FM",Instruction{"JLT.FM",0x91, dXY,false,true,false} },
+	{ "JEQ.FM",Instruction{"JEQ.FM",0x92,dXY,false,true,false} },
+	{ "JLE.FM",Instruction{"JLE.FM",0x93,dXY,false,true,false} },
+	{ "JGT.FM",Instruction{"JGT.FM",0x94,dXY,false,true,false} },
+	{ "JNE.FM",Instruction{"JNE.FM",0x95,dXY,false,true,false} },
+	{ "JGE.FM",Instruction{"JGE.FM",0x96,dXY,false,true,false} },
+	{ "JFN.M",Instruction{"JFN.M",0x97,dXy,false,true,false} },
+	{ "JMC.M",Instruction{"JMC.M",0x98,dXY,false,true,false} },
+	{ "JLT.FAM",Instruction{"JLT.FAM",0x99, dXY,false,true,false} },
+	{ "JEQ.FAM",Instruction{"JEQ.FAM",0x9A,dXY,false,true,false} },
+	{ "JLE.FAM",Instruction{"JLE.FAM",0x9B,dXY,false,true,false} },
+	{ "JGT.FAM",Instruction{"JGT.FAM",0x9C,dXY,false,true,false} },
+	{ "JNE.FAM",Instruction{"JNE.FAM",0x9D,dXY,false,true,false} },
+	{ "JGE.FAM",Instruction{"JGE.FAM",0x9E,dXY,false,true,false} },
+	{ "JMS.M",Instruction{"JMS.M",0x9F,dXY,false,true,false} },
+
+	{ "UNUSED16",Instruction{"UNUSED",0xA0,dXY,false,true,false} },
+	{ "DJLT.M",Instruction{"DJLT.M",0xA1, dXY,false,true,false} },
+	{ "DJEQ.M",Instruction{"DJEQ.M",0xA2,dXY,false,true,false} },
+	{ "DJLE.M",Instruction{"DJLE.M",0xA3,dXY,false,true,false} },
+	{ "DJGT.M",Instruction{"IJGT.M",0xA4,dXY,false,true,false} },
+	{ "DJNE.M",Instruction{"IJNE.M",0xA5,dXY,false,true,false} },
+	{ "DJGE.M",Instruction{"IJGE.M",0xA6,dXY,false,true,false} },
+	{ "UNUSED17",Instruction{"UNUSED",0xA7,dXY,false,true,false} },
+	{ "UNUSED18",Instruction{"UNUSED",0xA8,dXY,false,true,false} },
+	{ "DJLT.UM",Instruction{"DJLT.UM",0xA9, dXY,false,true,false} },
+	{ "DJEQ.UM",Instruction{"DJEQ.UM",0xAA,dXY,false,true,false} },
+	{ "DJLE.UM",Instruction{"DJLE.UM",0xAB,dXY,false,true,false} },
+	{ "IJGT.UM",Instruction{"IJGT.UM",0xAC,dXY,false,true,false} },
+	{ "IJNE.UM",Instruction{"IJNE.UM",0xAD,dXY,false,true,false} },
+	{ "IJGE.UM",Instruction{"IJGE.UM",0xAE,dXY,false,true,false} },
+	{ "UNUSED19",Instruction{"UNUSED",0xAF,dXY,false,true,false} },
+	{ "UNUSED1A",Instruction{"UNUSED",0xB0,dXY,false,true,false} },
+	{ "DJLT.FM",Instruction{"DJLT.FM",0xB1,dXY,false,true,false} },
+	{ "DJEQ.FM",Instruction{"DJEQ.FM",0xB2,dXY,false,true,false} },
+	{ "DJLE.FM",Instruction{"DJLE.FM",0xB3,dXY,false,true,false} },
+	{ "DJGT.FM",Instruction{"IJGT.FM",0xB4,dXY,false,true,false} },
+	{ "DJNE.FM",Instruction{"IJNE.FM",0xB5,dXY,false,true,false} },
+	{ "DJGE.FM",Instruction{"IJGE.FM",0xB6,dXY,false,true,false} },
+	{ "UNUSED1B",Instruction{"UNUSED",0xB7,dXY,false,true,false} },
+	{ "IJMC.M",Instruction{"IJMC.M",0xB8,dXY,false,true,false} },
+	{ "DJLT.FAM",Instruction{"DJLT.FAM",0xB9, dXY,false,true,false} },
+	{ "DJEQ.FAM",Instruction{"DJEQ.FAM",0xBA,dXY,false,true,false} },
+	{ "DJLE.FAM",Instruction{"DJLE.FAM",0xBB,dXY,false,true,false} },
+	{ "DJGT.FAM",Instruction{"IJGT.FAM",0xBC,dXY,false,true,false} },
+	{ "IJNE.FAM",Instruction{"IJNE.FAM",0xBD,dXY,false,true,false} },
+	{ "IJGE.FAM",Instruction{"IJGE.FAM",0xBE,dXY,false,true,false} },
+	{ "DJMS.M",Instruction{"DJMS.M",0xBF,dXY,false,true,false} },
+
+
+	{ "UNUSED1C",Instruction{"UNUSED",0xC0,dXY,false,true,false} },
+	{ "IJLT.M",Instruction{"IJLT.M",0xC1, dXY,false,true,false} },
+	{ "IJEQ.M",Instruction{"IJEQ.M",0xC2,dXY,false,true,false} },
+	{ "IJLE.M",Instruction{"IJLE.M",0xC3,dXY,false,true,false} },
+	{ "DJGT.M",Instruction{"DJGT.M",0xC4,dXY,false,true,false} },
+	{ "DJNE.M",Instruction{"DJNE.M",0xC5,dXY,false,true,false} },
+	{ "DJGE.M",Instruction{"DJGE.M",0xC6,dXY,false,true,false} },
+	{ "UNUSED1D",Instruction{"UNUSED",0xC7,dXY,false,true,false} },
+	{ "UNUSED1E",Instruction{"UNUSED",0xC8,dXY,false,true,false} },
+	{ "IJLT.UM",Instruction{"IJLT.UM",0xC9, dXY,false,true,false} },
+	{ "IJEQ.UM",Instruction{"IJEQ.UM",0xCA,dXY,false,true,false} },
+	{ "IJLE.UM",Instruction{"IJLE.UM",0xCB,dXY,false,true,false} },
+	{ "DJGT.UM",Instruction{"DJGT.UM",0xCC,dXY,false,true,false} },
+	{ "DJNE.UM",Instruction{"DJNE.UM",0xCD,dXY,false,true,false} },
+	{ "DJGE.UM",Instruction{"DJGE.UM",0xCE,dXY,false,true,false} },
+	{ "UNUSED1F",Instruction{"UNUSED",0xCF,dXY,false,true,false} },
+	{ "UNUSED20",Instruction{"UNUSED",0xD0,dXY,false,true,false} },
+	{ "IJLT.FM",Instruction{"IJLT.FM",0xD1, dXY,false,true,false} },
+	{ "IJEQ.FM",Instruction{"IJEQ.FM",0xD2,dXY,false,true,false} },
+	{ "IJLE.FM",Instruction{"IJLE.FM",0xD3,dXY,false,true,false} },
+	{ "DJGT.FM",Instruction{"DJGT.FM",0xD4,dXY,false,true,false} },
+	{ "DJNE.FM",Instruction{"DJNE.FM",0xD5,dXY,false,true,false} },
+	{ "DJGE.FM",Instruction{"DJGE.FM",0xD6,dXY,false,true,false} },
+	{ "UNUSED21",Instruction{"UNUSED",0xD7,dXY,false,true,false} },
+	{ "DJMC.M",Instruction{"DJMC.M",0xD8,dXY,false,true,false} },
+	{ "IJLT.FAM",Instruction{"IJLT.FAM",0xD9, dXY,false,true,false} },
+	{ "IJEQ.FAM",Instruction{"IJEQ.FAM",0xDA,dXY,false,true,false} },
+	{ "IJLE.FAM",Instruction{"IJLE.FAM",0xDB,dXY,false,true,false} },
+	{ "DJGT.FAM",Instruction{"DJGT.FAM",0xDC,dXY,false,true,false} },
+	{ "DJNE.FAM",Instruction{"DJNE.FAM",0xDD,dXY,false,true,false} },
+	{ "DJGE.FAM",Instruction{"DJGE.FAM",0xDE,dXY,false,true,false} },
+	{ "IJMS.M",Instruction{"IJMS.M",0xDF,dXY,false,true,false} },
+
+	{ "UNUSED22",Instruction{"UNUSED",0xE0,dXY,false,true,false} },
+	{ "IJLT.RM",Instruction{"IJLT.RM",0xE1, dXY,false,true,false} },
+	{ "IJEQ.RM",Instruction{"IJEQ.RM",0xE2,dXY,false,true,false} },
+	{ "IJLE.RM",Instruction{"IJEQ.RM",0xE3,dXY,false,true,false} },
+	{ "DJGT.RM",Instruction{"DJGT.RM",0xE4,dXY,false,true,false} },
+	{ "DJNE.RM",Instruction{"DJNE.RM",0xE5,dXY,false,true,false} },
+	{ "DJGE.RM",Instruction{"DJNE.RM",0xE6,dXY,false,true,false} },
+	{ "UNUSED23",Instruction{"UNUSED",0xE7,dXY,false,true,false} },
+	{ "UNUSED24",Instruction{"UNUSED",0xE8,dXY,false,true,false} },
+	{ "IJLT.URM",Instruction{"IJLT.URM",0xE9, dXY,false,true,false} },
+	{ "IJEQ.URM",Instruction{"IJEQ.URM",0xEA,dXY,false,true,false} },
+	{ "IJLE.URM",Instruction{"IJLE.URM",0xEB,dXY,false,true,false} },
+	{ "DJGT.URM",Instruction{"DJGT.URM",0xEC,dXY,false,true,false} },
+	{ "DJNE.URM",Instruction{"DJNE.URM",0xED,dXY,false,true,false} },
+	{ "DJGE.URM",Instruction{"DJGE.URM",0xEE,dXY,false,true,false} },
+	{ "UNUSED25",Instruction{"UNUSED",0xEF,dXY,false,true,false} },
+	{ "UNUSED26",Instruction{"UNUSED",0xF0,dXY,false,true,false} },
+	{ "IJLT.FRM",Instruction{"IJLT.FRM",0xF1, dXY,false,true,false} },
+	{ "IJEQ.FRM",Instruction{"IJEQ.FRM",0xF2,dXY,false,true,false} },
+	{ "IJLE.FRM",Instruction{"IJLE.FRM",0xF3,dXY,false,true,false} },
+	{ "DJGT.FRM",Instruction{"DJGT.FRM",0xF4,dXY,false,true,false} },
+	{ "DJNE.FRM",Instruction{"DJNE.FRM",0xF5,dXY,false,true,false} },
+	{ "DJGE.FRM",Instruction{"DJGE.FRM",0xF6,dXY,false,true,false} },
+	{ "UNUSED27   ",Instruction{"UNUSED",0xF7,dXY,false,true,false} },
+	{ "DJMC.RM",Instruction{"DJMC.RM",0xF8,dXY,false,true,false} },
+	{ "IJLT.FARM",Instruction{"IJLT.FARM",0xF9, dXY,false,true,false} },
+	{ "IJEQ.FARM",Instruction{"IJEQ.FARM",0xFA,dXY,false,true,false} },
+	{ "IJLE.FARM",Instruction{"IJLE.FARM",0xFB,dXY,false,true,false} },
+	{ "DJGT.FARM",Instruction{"DJGT.FARM",0xFC,dXY,false,true,false} },
+	{ "DJNE.FARM",Instruction{"DJNE.FARM",0xFD,dXY,false,true,false} },
+	{ "DJGE.FARM",Instruction{"DJGE.FARM",0xFE,dXY,false,true,false} },
+	{ "IJMS.RM",Instruction{"IJMS.RM",0xFF,dXY,false,true,false} },
+
 };
 // Function to find an instruction in the optable by opcode
 const Instruction* findInstruction(const std::string& opcode) {
@@ -255,21 +492,17 @@ const Instruction* findInstruction(const std::string& opcode) {
 }
 const Instruction* findJump(const std::string& code)
 {
-	for (const auto& instruction : validJumpInstructions)
+	if (validJumpInstructions.find(code) != validJumpInstructions.end())
 	{
-		if (code == instruction.opcode)
-		{
-			return &instruction;
-		}
+		return &validJumpInstructions.at(code);
 	}
 	return nullptr;
 }
 // find a jump condition from the table of valid conditions
 bool isJumpInstruction(const std::string& opcode) {
-	for (const auto& instruction : validJumpInstructions) {
-		if (opcode == instruction.opcode) {
-			return true;
-		}
+	if (validJumpInstructions.find(opcode) != validJumpInstructions.end())
+	{
+		return true;
 	}
 	return false;
 }
@@ -493,6 +726,7 @@ bool isOpcode(const std::string& str) {
 	//std::cout << "Error: Invalid opcode: '" << str << "'!" << std::endl;
 	return false;
 }
+// return the ones and zeros to encode a value
 uint32_t turnIntoBitpattern(const Token& Value)
 {
 	std::string filtered;
@@ -786,6 +1020,7 @@ bool validateDest(const std::vector<Token>& tokens, const Instruction* instructi
 	}
 	return false;
 }
+// validate a memory expression
 int validateMemoryExpression(const Instruction* instruction, const std::vector<Token>& tokens, int startingPoint, uint64_t lineNo = 0)
 {
 	int scanPoint = startingPoint + 1;
@@ -1264,7 +1499,7 @@ bool validateSetup(const std::vector<Token>& tokens, const Instruction* instruct
 	}
 	return true;
  }
-
+// validate a TABLE directive
 stringResult validateDataTable(const std::vector<Token>& tokens, uint64_t lineNo = 0) {
 	if (tokens.empty()) {
 	///	std::cerr << "Error: No tokens to validate." << std::endl;
@@ -1352,12 +1587,12 @@ stringResult validateDataTable(const std::vector<Token>& tokens, uint64_t lineNo
 }
 
 std::map<std::string, uint32_t> defineTable;
+// validate a define directive
 stringResult validateLabeledConstantDefine(const std::vector<Token>& tokens, uint64_t lineNo = 0)
 {
 	if (tokens[0].type != LABELED_CONSTANT_DEFINE)
 	{
-//		std::cerr << "Error: 'define' directives must have a 'define' directive token at the start. Labels may not precede a 'define' directive. (On the same line)" << std::endl;
-//		std::cerr << "On line " << lineNo + 1 << std::endl;
+
 		return STRING_NOT_FOUND;
 	}
 	if (tokens.size() < 4)
@@ -1386,7 +1621,7 @@ stringResult validateLabeledConstantDefine(const std::vector<Token>& tokens, uin
 	}
 	if (tokens.size() > 4)
 	{
-		if (tokens[3].type != COMMENT)
+		if (tokens[4].type != COMMENT)
 		{
 			std::cerr << "Error: A 'define' directive's value may only be followed with a comment (on the same line)."<<std::endl;
 			std::cerr << "On line " << lineNo + 1 << std::endl;
@@ -1404,11 +1639,9 @@ stringResult validateLabeledConstantDefine(const std::vector<Token>& tokens, uin
 	}
 	return VALID_STRING;
 }
-
+// ensure no invalid constructs make it to encoding
 bool validateTokens(const std::vector<Token>& tokens, uint64_t lineNo = 0) {
 	if (tokens.empty()) {
-		std::cerr << "Warning: No tokens to validate on this line." << std::endl;
-		std::cerr << "On line " << lineNo + 1 << std::endl;
 		return true;
 	}
 	// Validate the first token as an opcode
@@ -1531,6 +1764,7 @@ bool validateTokens(const std::vector<Token>& tokens, uint64_t lineNo = 0) {
 		return true;
 }
 std::map<std::string, uint64_t> symbolTable;
+// make the symbol table
 bool computeSymbolTable(std::vector<std::vector<Token>>& sourceTokens)
 {
 	uint64_t addressCounter = 0;
@@ -1598,10 +1832,7 @@ bool computeSymbolTable(std::vector<std::vector<Token>>& sourceTokens)
 				{
 					addressCounter++;
 				}
-				if (Type == LABEL_REFERENCE)
-				{
-					addressCounter++;
-				}
+				
 			}
 
 			if (Type == PC)
@@ -1635,30 +1866,32 @@ bool computeSymbolTable(std::vector<std::vector<Token>>& sourceTokens)
 			}
 			if (Type == LABEL_DEFINE)
 			{
-
-				if (symbolTable.find(Value) != symbolTable.end())
+				std::string labelName = Value.substr(0, Value.find(':'));
+				if (symbolTable.find(labelName) != symbolTable.end())
 				{
 					std::cerr << "Error: Duplicate label definitions are not allowed." << std::endl;
 					std::cerr << "On line: " << i + 1 << std::endl;
 					hadError = true;
 				}
-				else {
-					symbolTable[Value.substr(0, Value.find(':'))] = addressCounter;
-				}
-			}
-			if (Type == LABEL_REFERENCE)
-			{
-				if (sourceTokens[i][0].type != LABELED_CONSTANT_DEFINE)
-				{
-					labelReferences.push_back(Value);
-					lineNumbers.push_back(i);
-				}
-				if (defineTable.find(Value) != defineTable.end())
-				{
+				else if(defineTable.find(labelName) != defineTable.end() ){
 					std::cerr << "Error: Labels and 'define' directives must not have the same names." << std::endl;
 					std::cerr << "On line: " << i + 1 << std::endl;
 					hadError = true;
 				}
+				else {
+					symbolTable[labelName] = addressCounter;
+				}
+			}
+			if (Type == LABEL_REFERENCE)
+			{
+				addressCounter++;
+				if (sourceTokens[i][0].type != LABELED_CONSTANT_DEFINE && defineTable.find(Value) == defineTable.end())
+				{
+					labelReferences.push_back(Value);
+					lineNumbers.push_back(i);
+					addressCounter--;
+				}
+				
 			}
 			if (hasSeenHLT)
 			{
@@ -1701,12 +1934,13 @@ bool computeSymbolTable(std::vector<std::vector<Token>>& sourceTokens)
 
 	return !hadError;
 }
+// turn a value into a bunch of bytes
 void bytify(std::vector<Token>& line, int indexOfImm, std::vector<unsigned char>& result)
 {
 	uint32_t mask = 4;
 	for (int j = mask - 1; j >= 0; --j)
 	{
-		int imm2 = turnIntoBitpattern(line[indexOfImm]);
+		uint32_t imm2 = turnIntoBitpattern(line[indexOfImm]);
 		if (mask == 0)
 		{
 			break;
@@ -1714,23 +1948,20 @@ void bytify(std::vector<Token>& line, int indexOfImm, std::vector<unsigned char>
 		result.push_back(static_cast<unsigned char>((imm2 >> (j*8)) & 0xFF));
 	}
 }
+// turn a value into a bunch of bytes
 void bytify(std::vector<Token>& line, std::vector<unsigned char>& result, uint32_t value, bool forceNarrow = false)
 {
 	uint32_t mask = (forceNarrow) ? 2 : 4;
 	for (int j = mask - 1; j >= 0; --j)
 	{
-		if (mask == 0)
-		{
-			break;
-		}
 		result.push_back(static_cast<unsigned char>((value >> (j *8)) & 0xFF ));
-
-		
 	}
 }
+bool resetStatics = false; 
+// encode STJ and CAL
 void handleBranch(std::vector<Token>& line, std::vector<unsigned char>& result, tokenType Type, int i, bool isSTJ, std::string Value)
 {
-	static int shortPointerCounter;
+	static int shortPointerCounter = 0;
 	static bool foundPC = false;
 	static bool foundImm = false;
 	static bool foundMemory = false;
@@ -1861,17 +2092,44 @@ void handleBranch(std::vector<Token>& line, std::vector<unsigned char>& result, 
 		}
 
 	}
+	if (resetStatics)
+	{
+		 shortPointerCounter = 0;
+		foundPC = false;
+	    foundImm = false;
+		foundMemory = false;
+	    foundIndirection = false;
+		 isLabelReference = false;
+		 isShortPointer = false;
+		 indexOfClosingBracket = 0;
+		 indexOfImm = 0;
+		 indexOfPlus = 0;
+		 registerIndices = {};
+		 mode = 0;
+	}
 }
+// encode a memory expression
 bool handleMemory(std::vector<Token>& line, std::vector<unsigned char>& result, tokenType Type, int i, bool isLDM, std::string Value)
 {
 	static int startingPoint = 0;
 	static bool foundMemStart = false;
 	static int bouncebackCounter = 0;
 	static bool isBounceback = false;
-	static Token DstReg;
-	static Token DstWidth;
+	static Token DstReg = Token{};
+	static Token DstWidth = Token{};
 	static bool explicitWidth = false;
 	static bool hasRegister = false;
+	if (resetStatics)
+	{
+		startingPoint = 0;
+		foundMemStart = false;
+		bouncebackCounter = 0;
+		isBounceback = false;
+		DstReg = Token{};
+		DstWidth = Token{};
+		 explicitWidth = false;
+		 hasRegister = false;
+	}
 	if (!foundMemStart)
 	{
 		if (Type == MEMORY_ADDRESS)
@@ -1920,6 +2178,17 @@ bool handleMemory(std::vector<Token>& line, std::vector<unsigned char>& result, 
 		static bool isLabel = false;
 		static int indexOfImm = 0;
 		static std::vector<int> registerIndices;
+		if (resetStatics)
+		{
+			 mode = 0;
+			 indexOfPlus = 0;
+			 indexOfSquare = 0;
+			hasSeenFirstRegister = false;
+			hasSeenSecondRegister = false;
+			isLabel = false;
+		    indexOfImm = 0;
+			registerIndices = {};
+		}
 		if (i > startingPoint)
 		{
 			if (Type == REGISTER && !hasSeenSecondRegister && hasSeenFirstRegister)
@@ -2000,7 +2269,7 @@ bool handleMemory(std::vector<Token>& line, std::vector<unsigned char>& result, 
 			}
 			if (hasSeenSecondRegister)
 			{
-				RegB = turnIntoBitpattern(line[registerIndices[0]]) & 0x3F;
+				RegB = turnIntoBitpattern(line[registerIndices[1]]) & 0x3F;
 			}
 			int modeHi = (mode & 0xC) >> 2;
 			int modeLo = (mode & 0x3);
@@ -2065,8 +2334,31 @@ bool handleMemory(std::vector<Token>& line, std::vector<unsigned char>& result, 
 	}
 	return true; 
 }
+// reset all the statics
+void resetEncoder()
+{
+	resetStatics = true;
+	std::string memoryResetString = "LDM R00, M$[R01] ;synthetic input for the purposes of resetting handleMemory()'s statics.";
+    std::vector<Token> memoryResetTokens = tokenizeLine(memoryResetString, -1);
+	std::string branchResetString = "STJ PC ;synthetic input for the purposes of resetting handleBranch()'s statics.";
+	std::vector<Token> branchResetTokens = tokenizeLine(branchResetString, -1);
+	std::vector<unsigned char> resetOut;
+	for (int i = 0; i < memoryResetTokens.size(); i++)
+	{
+
+		handleMemory(memoryResetTokens, resetOut,memoryResetTokens[i].type, i, true, memoryResetTokens[i].value);
+	}
+	for (int i = 0; i < branchResetTokens.size(); i++)
+	{
+		handleBranch(branchResetTokens, resetOut, branchResetTokens[i].type, i, true, branchResetTokens[i].value);
+	}
+	resetStatics = false;
+
+}
+// turn a line into machine code
 std::vector<unsigned char> encodeLine(std::vector<Token>& line)
 {
+	resetEncoder();
 	std::vector<unsigned char> result;
 	bool isInMem = false;
 	bool isSTJ = false;
@@ -2090,13 +2382,8 @@ std::vector<unsigned char> encodeLine(std::vector<Token>& line)
 				{
 					result.push_back(static_cast<unsigned char>(0x1E));
 				}
-				for (auto j : validJumpInstructions)
-				{
-					if (Value == j.opcode)
-					{
-						result.push_back(static_cast<unsigned char>(j.encoding));
-					}
-				}
+				const Instruction* enc = findJump(Value);
+				result.push_back(enc->encoding);
 				hasOpcode = true;
 			}
 			else if (Type == OPCODE)
@@ -2137,18 +2424,17 @@ std::vector<unsigned char> encodeLine(std::vector<Token>& line)
 			
 		}
 		bool out = false;
+	
 		if (isInBranch)
 		{
-			handleBranch(line, result, Type, i, isSTJ, Value);
+		handleBranch(line, result, Type, i, isSTJ, Value);	
 		}
 		if (isInMem) // look for i == 7
 		{
 		 handleMemory(line, result, Type, i, isLDM, Value);
 		}
-		int id = 0;
-	
 		
-	
+		int id = 0;
 		if (!isInBranch && !isInMem)
 		{
 			if (Type == WIDTH_SPECIFIER)
@@ -2204,7 +2490,7 @@ std::vector<unsigned char> encodeLine(std::vector<Token>& line)
 						{
 							if (isEAMSET)
 							{
-								bytify(line, result, static_cast<uint32_t>(symbolTable.at(ghostOfValue) & 0xFFFF'FFFF'0000'0000 >> 32));
+								bytify(line, result, static_cast<uint32_t>((symbolTable.at(ghostOfValue) & 0xFFFF'FFFF'0000'0000 )>> 32));
 							}
 							else {
 								bytify(line, result, static_cast<uint32_t>(symbolTable.at(ghostOfValue) & 0xFFFF'FFFF));
@@ -2242,6 +2528,10 @@ std::vector<unsigned char> encodeLine(std::vector<Token>& line)
 				result.push_back(Value[c]);
 			
 			}
+			result.push_back('\0');
+			result.push_back('\0');
+			result.push_back('\0');
+			result.push_back('\0');
 		}
 		if (Type == PACKED_STRING)
 		{
@@ -2249,12 +2539,25 @@ std::vector<unsigned char> encodeLine(std::vector<Token>& line)
 			{
 				result.push_back(Value[c]);
 			}
+			if (Value.size() % 4 != 0)
+			{
+				for (int ii = 0; ii < Value.size() % 4; ii++)
+				{
+					result.push_back('\0');
+				}
+			}
+			else {
+				result.push_back('\0');
+				result.push_back('\0');
+				result.push_back('\0');
+				result.push_back('\0');
+			}
 		}
 		
 	}
 	return result;
 }
-
+// assemble a file
 void processFile(const std::string& filename, const std::string& output = "NONE.txt")
 {
 	std::ifstream file(filename);
@@ -2283,7 +2586,11 @@ void processFile(const std::string& filename, const std::string& output = "NONE.
 	}
 	if (!justStop)
 	{
-		computeSymbolTable(all_lines);
+		if (!computeSymbolTable(all_lines))
+		{
+			std::cerr << "SymbolTable" << std::endl;
+			return;
+		}
 		//std::ofstream file_out(output);
 		for (auto d : defineTable)
 		{
@@ -2293,6 +2600,32 @@ void processFile(const std::string& filename, const std::string& output = "NONE.
 		{
 			std::cout << s.first << ":" << std::hex << s.second << std::endl;
 		}
+		std::vector<unsigned char> machineCode;
+		for (auto& v : all_lines)
+		{
+			std::vector<unsigned char> encoded = encodeLine(v);
+			machineCode.insert(
+				machineCode.end(),
+				encoded.begin(),
+				encoded.end()
+			);
+		}
+		ObjectFile::Object obj;
+		obj.formatVersion = 1;
+		obj.architectureId = 1;
+		obj.architectureRevision = 9;
+		obj.entryPoint = 0;
+
+		obj.image = std::move(machineCode);
+		obj.symbols = symbolTable;
+		obj.defines = defineTable;
+
+			if (!ObjectFile::serialize(obj, output))
+			{
+				std::cerr << "Error: Failed to write object file."
+					<< std::endl;
+				return;
+			}
 	}
 	file.close();
 }
