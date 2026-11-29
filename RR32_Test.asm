@@ -104,6 +104,9 @@ Main:
 	EAM.SET Add
 	CAL Add
 	LDM R00 M$[ReturnTable]
+
+
+; demo routine
 LDM R00 M$[array]
 XOR R01, R01, R01
 LDM R08, M$[length] 
@@ -112,22 +115,22 @@ XOR R03, R03, R03 ; negcount
 ADD R04, 0, 0xFFFF'FFFF ; min
 ADD R05, 0, R04 ; max
 loop:
-LDM R07, M$[R00 + R01]
-ADD R02, R02, R07
-STJ positive
-JGE R07, 0
-ADD R03, R03, 1
+	LDM R07, M$[R00 + R01]
+	ADD R02, R02, R07
+	STJ positive
+	JGE R07, 0
+		ADD R03, R03, 1
 positive: 
-STJ thicc
-JGT R07,R04
-SUB R04, R07, 0
+	STJ thicc
+	JGT R07,R04
+		SUB R04, R07, 0
 thicc: 
-STJ notsothicc 
-JLT.U R07, R05
-SUB R05, R07, 0
+	STJ notsothicc 
+	JLT.U R07, R05
+		SUB R05, R07, 0
 notsothicc: 
-STJ loop
-IJLT R01,R08
+	STJ loop
+	IJLT R01,R08
 STM M$[return0], R02
 STM M$[return1], R03
 STM M$[return2], R04
