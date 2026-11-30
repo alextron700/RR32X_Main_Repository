@@ -90,7 +90,7 @@ Main:
 	STM M$[R02 + 0], R00
 	STM M$[R02 + 1], R01
 	EAM.GET R00
-	STM M$[Current_Bank], R00
+	STM M$[CurrentBank], R00
 
 ;load pointers to argument and return table pointers.
 	EAM.SET ArgumentTable.
