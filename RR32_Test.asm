@@ -18,7 +18,7 @@ loop:
 		MULL R03, 8, R02
 		SHR.C R02,R02, R03
 		BYTESEL 0
-		STM M$[Terminal], R02
+		STM R02, M$[Terminal]
 		AND R03, R01, 0x03
 		STJ dont_advance
 		JNE R03, 0
@@ -45,17 +45,17 @@ Add:
 	LDM R00 M$[R02 + 0]
 	LDM R01 M$[R02 + 1]
 	ADD R02, R00, R01
-	STM M$[ReturnTable] R02
+	STM R02, M$[ReturnTable]
 	RET
 
 Main:
-	LDM R00 M$[a]
-	LDM R01 M$[b]
+	LDM R00, M$[a]
+	LDM R01, M$[b]
 	ADD R02, 0, ArgumentTable
-	STM M$[R02 + 0], R00
-	STM M$[R02 + 1], R01
+	STM R00, M$[R02 + 0]
+	STM R01, M$[R02 + 1]
 	CAL Add
-	LDM R00 M$[ReturnTable]
+	LDM R00, M$[ReturnTable]
 
 
 ; ABI Demo, more properly:
@@ -79,7 +79,7 @@ Add:
 	LDM R05, M$[R00 + 1]
 	ADD R06, R04, R05
 	EAM.SET R02
-	STM M$[R03 + 0], R06
+	STM R06, M$[R03 + 0]
 	RET
 
 
@@ -87,10 +87,10 @@ Main:
 	LDM R00 M$[a]
 	LDM R01 M$[b]
 	ADD R02, 0, ArgumentTable
-	STM M$[R02 + 0], R00
-	STM M$[R02 + 1], R01
+	STM R00, M$[R02 + 0]
+	STM R01, M$[R02 + 1]
 	EAM.GET R00
-	STM M$[CurrentBank], R00
+	STM R00, M$[CurrentBank]
 
 ;load pointers to argument and return table pointers.
 	EAM.SET ArgumentTable.
@@ -131,8 +131,8 @@ thicc:
 notsothicc: 
 	STJ loop
 	IJLT R01,R08
-STM M$[return0], R02
-STM M$[return1], R03
-STM M$[return2], R04
-STM M$[return3], R05
+STM R02, M$[return0]
+STM R03, M$[return1]
+STM R04, M$[return2]
+STM R05, M$[return3]
 RET
