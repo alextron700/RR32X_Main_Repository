@@ -74,11 +74,11 @@ TABLE[0,0,0,0]
 CurrentBank:
 TABLE[0]
 Add:
-	EAM.SET R01
+	DBR.SET R01
 	LDM R04, M$[R00 + 0]
 	LDM R05, M$[R00 + 1]
 	ADD R06, R04, R05
-	EAM.SET R02
+	DBR.SET R02
 	STM R06, M$[R03 + 0]
 	RET
 
@@ -89,19 +89,19 @@ Main:
 	ADD R02, 0, ArgumentTable
 	STM R00, M$[R02 + 0]
 	STM R01, M$[R02 + 1]
-	EAM.GET R00
+	DBR.GET R00
 	STM R00, M$[CurrentBank]
 
 ;load pointers to argument and return table pointers.
-	EAM.SET ArgumentTable.
+	DBR.SET ArgumentTable.
 	ADD R00,0, ArgumentTable
-	EAM.GET R01
+	DBR.GET R01
 
 	ADD R02, 0, ReturnTable
-	EAM.SET ReturnTable	
-	EAM.GET R03
+	DBR.SET ReturnTable	
+	DBR.GET R03
 ; actually call Add 
-	EAM.SET Add
+	DBR.SET Add
 	CAL Add
 	LDM R00 M$[ReturnTable]
 
